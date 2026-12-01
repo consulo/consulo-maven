@@ -50,6 +50,11 @@ public class MavenModuleImportProvider implements ModuleImportProvider<MavenImpo
         return new MavenImportModuleContext(project);
     }
 
+    @Override
+    public String getId() {
+        return "maven";
+    }
+
     @Nonnull
     @Override
     public LocalizeValue getName() {
