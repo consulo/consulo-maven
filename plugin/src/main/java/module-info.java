@@ -74,7 +74,6 @@ open module org.jetbrains.idea.maven {
 	exports consulo.maven;
 	exports consulo.maven.bundle;
 	exports consulo.maven.icon;
-	exports consulo.maven.importProvider;
 	exports consulo.maven.importing;
 	exports consulo.maven.internal.org.jvnet.ws.wadl.util;
 	exports consulo.maven.internal.plugin;
