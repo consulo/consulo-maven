@@ -1,5 +1,6 @@
 package org.jetbrains.idea.maven.navigator.structure;
 
+import consulo.annotation.access.RequiredReadAction;
 import consulo.maven.rt.server.common.model.MavenProfileKind;
 import consulo.navigation.Navigatable;
 import consulo.navigation.NavigatableAdapter;
@@ -10,20 +11,20 @@ import consulo.util.collection.ContainerUtil;
 import consulo.util.lang.StringUtil;
 import consulo.virtualFileSystem.VirtualFile;
 import consulo.xml.language.psi.XmlElement;
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-import org.jetbrains.annotations.NonNls;
 import org.jetbrains.idea.maven.dom.MavenDomUtil;
-import org.jetbrains.idea.maven.localize.MavenProjectLocalize;
 import org.jetbrains.idea.maven.dom.model.MavenDomProfile;
 import org.jetbrains.idea.maven.dom.model.MavenDomProfiles;
 import org.jetbrains.idea.maven.dom.model.MavenDomProjectModel;
 import org.jetbrains.idea.maven.dom.model.MavenDomSettingsModel;
+import org.jetbrains.idea.maven.localize.MavenProjectLocalize;
 import org.jetbrains.idea.maven.project.MavenProject;
 import org.jetbrains.idea.maven.utils.MavenUtil;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.ArrayList;
 import java.util.List;
 
 public class ProfileNode extends MavenSimpleNode {
@@ -66,21 +67,20 @@ public class ProfileNode extends MavenSimpleNode {
 
     @Override
     @Nullable
-    @NonNls
     protected String getActionId() {
         return "Maven.ToggleProfile";
     }
 
-    @Nullable
     @Override
-    public Navigatable getNavigatable() {
-        final List<MavenDomProfile> profiles = ContainerUtil.newArrayList();
+    @RequiredReadAction
+    public @Nullable Navigatable getNavigatable() {
+        List<MavenDomProfile> profiles = new ArrayList<>();
 
         // search in "Per User Maven Settings" - %USER_HOME%/.m2/settings.xml
         // and in "Global Maven Settings" - %M2_HOME%/conf/settings.xml
         for (VirtualFile virtualFile : myMavenProjectsStructure.getProjectsManager().getGeneralSettings().getEffectiveSettingsFiles()) {
             if (virtualFile != null) {
-                final MavenDomSettingsModel model = MavenDomUtil.getMavenDomModel(myMavenProjectsStructure.getProject(), virtualFile, MavenDomSettingsModel.class);
+                MavenDomSettingsModel model = MavenDomUtil.getMavenDomModel(myMavenProjectsStructure.getProject(), virtualFile, MavenDomSettingsModel.class);
                 if (model != null) {
                     addProfiles(profiles, model.getProfiles().getProfiles());
                 }
@@ -89,17 +89,17 @@ public class ProfileNode extends MavenSimpleNode {
 
         for (MavenProject mavenProject : myMavenProjectsStructure.getProjectsManager().getProjects()) {
             // search in "Profile descriptors" - located in project basedir (profiles.xml)
-            final VirtualFile mavenProjectFile = mavenProject.getFile();
-            final VirtualFile profilesXmlFile = MavenUtil.findProfilesXmlFile(mavenProjectFile);
+            VirtualFile mavenProjectFile = mavenProject.getFile();
+            VirtualFile profilesXmlFile = MavenUtil.findProfilesXmlFile(mavenProjectFile);
             if (profilesXmlFile != null) {
-                final MavenDomProfiles profilesModel = MavenDomUtil.getMavenDomProfilesModel(myMavenProjectsStructure.getProject(), profilesXmlFile);
+                MavenDomProfiles profilesModel = MavenDomUtil.getMavenDomProfilesModel(myMavenProjectsStructure.getProject(), profilesXmlFile);
                 if (profilesModel != null) {
                     addProfiles(profiles, profilesModel.getProfiles());
                 }
             }
 
             // search in "Per Project" - Defined in the POM itself (pom.xml)
-            final MavenDomProjectModel projectModel = MavenDomUtil.getMavenDomProjectModel(myMavenProjectsStructure.getProject(), mavenProjectFile);
+            MavenDomProjectModel projectModel = MavenDomUtil.getMavenDomProjectModel(myMavenProjectsStructure.getProject(), mavenProjectFile);
             if (projectModel != null) {
                 addProfiles(profiles, projectModel.getProfiles().getProfiles());
             }
@@ -107,11 +107,12 @@ public class ProfileNode extends MavenSimpleNode {
         return getNavigatable(profiles);
     }
 
-    private Navigatable getNavigatable(@Nonnull final List<MavenDomProfile> profiles) {
+    private Navigatable getNavigatable(@NonNull final List<MavenDomProfile> profiles) {
         if (profiles.size() > 1) {
             return new NavigatableAdapter() {
                 @Override
-                public void navigate(final boolean requestFocus) {
+                @RequiredReadAction
+                public void navigate(boolean requestFocus) {
                     IPopupChooserBuilder<MavenDomProfile> builder = JBPopupFactory.getInstance().createPopupChooserBuilder(profiles);
                     builder.setRenderer(new DefaultListCellRenderer() {
                         @Override
@@ -132,10 +133,9 @@ public class ProfileNode extends MavenSimpleNode {
                         }
                     });
                     builder.setTitle("Choose file to open ");
-                    builder.setItemChosenCallback(value ->
-                    {
+                    builder.setItemChosenCallback(value -> {
                         if (value instanceof MavenDomProfile) {
-                            final Navigatable navigatable = getNavigatable(value);
+                            Navigatable navigatable = getNavigatable(value);
                             if (navigatable != null) {
                                 navigatable.navigate(requestFocus);
                             }
@@ -150,16 +150,11 @@ public class ProfileNode extends MavenSimpleNode {
         }
     }
 
-    @Nullable
-    private Navigatable getNavigatable(@Nullable final MavenDomProfile profile) {
-        if (profile == null) {
-            return null;
-        }
-        XmlElement xmlElement = profile.getId().getXmlElement();
-        return xmlElement instanceof Navigatable ? (Navigatable) xmlElement : null;
+    private @Nullable Navigatable getNavigatable(@Nullable MavenDomProfile profile) {
+        return profile != null && profile.getId().getXmlElement() instanceof Navigatable navigatable ? navigatable : null;
     }
 
-    private void addProfiles(@Nonnull List<MavenDomProfile> result, @Nullable List<MavenDomProfile> profilesToAdd) {
+    private void addProfiles(@NonNull List<MavenDomProfile> result, @Nullable List<MavenDomProfile> profilesToAdd) {
         if (profilesToAdd == null) {
             return;
         }
