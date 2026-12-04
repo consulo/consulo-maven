@@ -16,14 +16,14 @@
 package org.jetbrains.idea.maven.project;
 
 import consulo.project.Project;
-import consulo.util.collection.ContainerUtil;
+import consulo.util.collection.Maps;
 import consulo.util.dataholder.Key;
+import jakarta.annotation.Nonnull;
 import org.jetbrains.annotations.TestOnly;
 import org.jetbrains.idea.maven.server.MavenEmbedderWrapper;
 import org.jetbrains.idea.maven.server.MavenServerManager;
 import org.jetbrains.idea.maven.utils.MavenLog;
 
-import jakarta.annotation.Nonnull;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -40,9 +40,9 @@ public class MavenEmbeddersManager {
 
     private final Project myProject;
 
-    private final Map<Key, MavenEmbedderWrapper> myPool = ContainerUtil.createSoftValueMap();
-    private final Set<MavenEmbedderWrapper> myEmbeddersInUse = new HashSet<MavenEmbedderWrapper>();
-    private final Set<MavenEmbedderWrapper> myEmbeddersToClear = new HashSet<MavenEmbedderWrapper>();
+    private final Map<Key, MavenEmbedderWrapper> myPool = Maps.newSoftValueHashMap();
+    private final Set<MavenEmbedderWrapper> myEmbeddersInUse = new HashSet<>();
+    private final Set<MavenEmbedderWrapper> myEmbeddersToClear = new HashSet<>();
 
     public MavenEmbeddersManager(Project project) {
         myProject = project;
