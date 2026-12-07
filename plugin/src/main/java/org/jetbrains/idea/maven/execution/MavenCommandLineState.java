@@ -5,10 +5,9 @@ import com.intellij.java.execution.configurations.RemoteConnection;
 import com.intellij.java.execution.configurations.RemoteConnectionCreator;
 import consulo.annotation.access.RequiredReadAction;
 import consulo.application.util.SystemInfo;
-import consulo.build.ui.BuildDescriptor;
+import consulo.build.ui.BuildView;
 import consulo.build.ui.BuildViewManager;
 import consulo.build.ui.DefaultBuildDescriptor;
-import consulo.build.ui.event.BuildEvent;
 import consulo.build.ui.event.BuildEventFactory;
 import consulo.build.ui.event.StartBuildEvent;
 import consulo.execution.DefaultExecutionResult;
@@ -17,11 +16,10 @@ import consulo.execution.executor.Executor;
 import consulo.execution.runner.ExecutionEnvironment;
 import consulo.execution.runner.ProgramRunner;
 import consulo.execution.ui.console.ConsoleView;
+import consulo.execution.ui.console.ObservableConsoleView;
 import consulo.externalSystem.model.task.ExternalSystemTaskId;
 import consulo.externalSystem.model.task.ExternalSystemTaskType;
 import consulo.externalSystem.service.execution.ExternalSystemRunConfigurationViewManager;
-import consulo.ide.impl.idea.build.BuildTreeFilters;
-import consulo.ide.impl.idea.build.BuildView;
 import consulo.java.execution.configurations.OwnJavaParameters;
 import consulo.localize.LocalizeValue;
 import consulo.platform.Platform;
@@ -43,7 +41,6 @@ import org.jetbrains.idea.maven.externalSystemIntegration.output.MavenParsingCon
 import consulo.util.lang.StringUtil;
 import org.jetbrains.idea.maven.project.MavenProjectsManager;
 import org.jetbrains.idea.maven.server.MavenServerManager;
-import org.jetbrains.idea.maven.utils.MavenLog;
 import org.jetbrains.idea.maven.utils.MavenUtil;
 
 import java.util.ArrayList;
@@ -93,24 +90,6 @@ public class MavenCommandLineState extends JavaCommandLineState implements Remot
         }
     }
 
-    private @Nullable BuildView createBuildView(@NotNull Executor executor,
-                                                @NotNull BuildDescriptor descriptor,
-                                                @NotNull ProcessHandler processHandler) throws ExecutionException {
-        ConsoleView console = createConsole(executor, processHandler, myConfiguration.getProject());
-        if (console == null) {
-            return null;
-        }
-        Project project = myConfiguration.getProject();
-        ExternalSystemRunConfigurationViewManager viewManager = project.getInstance(ExternalSystemRunConfigurationViewManager.class);
-        return new BuildView(project, console, descriptor, "build.toolwindow.run.selection.state", viewManager) {
-            @Override
-            public void onEvent(@NotNull Object buildId, @NotNull BuildEvent event) {
-                super.onEvent(buildId, event);
-                viewManager.onEvent(buildId, event);
-            }
-        };
-    }
-
     private ConsoleView createConsole(Executor executor, ProcessHandler processHandler, Project project) throws ExecutionException {
         return createConsole(executor);
     }
@@ -125,17 +104,19 @@ public class MavenCommandLineState extends JavaCommandLineState implements Remot
                                         DefaultBuildDescriptor descriptor,
                                         ProcessHandler processHandler,
                                         @NotNull Function<String, String> targetFileMapper) throws ExecutionException {
-        final BuildView buildView = createBuildView(executor, descriptor, processHandler);
-
-        if (buildView == null) {
-            MavenLog.LOG.warn("buildView is null for " + myConfiguration.getName());
-        }
+        Project project = getEnvironment().getProject();
+        ExternalSystemRunConfigurationViewManager viewManager = project.getInstance(ExternalSystemRunConfigurationViewManager.class);
+        BuildView buildView = BuildViewManager.getInstance(project)
+            .createBuildView(createConsole(executor, processHandler, project), descriptor);
 
         BuildEventFactory eventFactory = getEnvironment().getProject().getApplication().getInstance(BuildEventFactory.class);
 
         MavenBuildEventProcessor eventProcessor = new MavenBuildEventProcessor(
             myConfiguration,
-            buildView,
+            (buildId, event) -> {
+                buildView.onEvent(buildId, event);
+                viewManager.onEvent(buildId, event);
+            },
             descriptor,
             taskId,
             targetFileMapper,
@@ -148,10 +129,16 @@ public class MavenCommandLineState extends JavaCommandLineState implements Remot
             buildView.attachToProcess(processHandler);
         }
         else {
-            buildView.attachToProcess(new MavenBuildHandlerFilterSpyWrapper(processHandler, useMaven4(), false));
+            ProcessHandler filteredHandler = new MavenBuildHandlerFilterSpyWrapper(processHandler, useMaven4(), false);
+            buildView.attachToProcess(filteredHandler);
+            // the console is attached to the wrapper, and who follows the process looks for it at the process
+            processHandler.putUserData(
+                ObservableConsoleView.PROCESS_CONSOLE,
+                filteredHandler.getUserData(ObservableConsoleView.PROCESS_CONSOLE)
+            );
         }
 
-        AnAction[] actions = new AnAction[]{BuildTreeFilters.createFilteringActionsGroup(buildView)};
+        AnAction[] actions = new AnAction[]{buildView.createFilteringActions()};
         DefaultExecutionResult res = new DefaultExecutionResult(buildView, processHandler, actions);
         List<AnAction> restartActions = new ArrayList<>();
         restartActions.add(new MavenRebuildAction(getEnvironment()));
