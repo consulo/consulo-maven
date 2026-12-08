@@ -19,6 +19,7 @@ import consulo.annotation.component.ComponentScope;
 import consulo.annotation.component.ServiceAPI;
 import consulo.annotation.component.ServiceImpl;
 import consulo.application.Application;
+import consulo.application.dumb.DumbAwareRunnable;
 import consulo.application.ReadAction;
 import consulo.component.ProcessCanceledException;
 import consulo.application.progress.ProgressBuilderFactory;
@@ -36,10 +37,8 @@ import consulo.module.content.ModuleRootManager;
 import consulo.module.content.ProjectRootManager;
 import consulo.platform.Platform;
 import consulo.project.Project;
-import consulo.project.startup.StartupManager;
 import consulo.project.ui.notification.NotificationGroup;
 import consulo.proxy.EventDispatcher;
-import consulo.ui.ex.awt.util.Alarm;
 import consulo.util.collection.ContainerUtil;
 import consulo.util.collection.Lists;
 import consulo.util.concurrent.coroutine.Coroutine;
@@ -49,7 +48,6 @@ import consulo.util.concurrent.coroutine.step.CodeExecution;
 import consulo.util.io.FileUtil;
 import consulo.util.lang.ObjectUtil;
 import consulo.util.lang.Pair;
-import consulo.util.lang.ref.Ref;
 import consulo.virtualFileSystem.VirtualFile;
 import consulo.virtualFileSystem.VirtualFileManager;
 import jakarta.annotation.Nonnull;
@@ -98,8 +96,6 @@ public class MavenProjectsManager extends MavenSimpleProjectComponent implements
 
     private MavenProjectsManagerState myState = new MavenProjectsManagerState();
 
-    private final Alarm myInitializationAlarm;
-
     private final MavenEmbeddersManager myEmbeddersManager;
 
     private MavenProjectsTree myProjectsTree;
@@ -136,7 +132,6 @@ public class MavenProjectsManager extends MavenSimpleProjectComponent implements
         super(project);
         myEmbeddersManager = new MavenEmbeddersManager(myProject);
         myModificationTracker = new MavenModificationTracker(this);
-        myInitializationAlarm = new Alarm(Alarm.ThreadToUse.POOLED_THREAD, myProject);
     }
 
     @Override
@@ -1117,17 +1112,9 @@ public class MavenProjectsManager extends MavenSimpleProjectComponent implements
             return;
         }
 
-        final Ref<Runnable> wrapper = new Ref<>();
-        wrapper.set(() ->
-        {
-            if (!StartupManager.getInstance(myProject).postStartupActivityPassed()) {
-                // should not remove previously schedules tasks
-                myInitializationAlarm.addRequest(() -> wrapper.get().run(), 1000);
-                return;
-            }
-            runnable.run();
-        });
-        MavenUtil.runWhenInitialized(myProject, wrapper.get());
+        // no indexes are needed: they are built for what is about to be imported, and building them may take minutes
+        DumbAwareRunnable dumbAware = runnable::run;
+        MavenUtil.runWhenInitialized(myProject, dumbAware);
     }
 
     private void unscheduleAllTasks(List<MavenProject> projects) {
