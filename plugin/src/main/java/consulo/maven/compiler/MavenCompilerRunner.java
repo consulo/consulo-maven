@@ -182,6 +182,8 @@ public class MavenCompilerRunner implements CompilerRunner {
             Thread.currentThread().interrupt();
         }
 
+        mavenProjectsManager.updateProjectTargetFoldersAndWait();
+
         if (!success.get()) {
             context.newError(LocalizeValue.localizeTODO("Maven compilation failed")).add();
         }

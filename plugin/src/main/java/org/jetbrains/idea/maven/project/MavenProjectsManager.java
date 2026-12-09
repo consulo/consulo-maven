@@ -76,6 +76,9 @@ import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -87,6 +90,7 @@ import java.util.function.Supplier;
 @ServiceAPI(value = ComponentScope.PROJECT)
 @ServiceImpl
 public class MavenProjectsManager extends MavenSimpleProjectComponent implements PersistentStateComponent<MavenProjectsManagerState>, SettingsSavingComponent, Disposable {
+    private static final long UPDATE_FOLDERS_TIMEOUT_SECONDS = 60;
     private static final String NON_MANAGED_POM_NOTIFICATION_GROUP_ID = "Maven: non-managed pom.xml";
     private static final NotificationGroup NON_MANAGED_POM_NOTIFICATION_GROUP =
         NotificationGroup.balloonGroup(NON_MANAGED_POM_NOTIFICATION_GROUP_ID);
@@ -1162,14 +1166,33 @@ public class MavenProjectsManager extends MavenSimpleProjectComponent implements
         processor.waitForCompletion();
     }
 
-    public void updateProjectTargetFolders() {
+    /**
+     * @return completes once the folders are in the project
+     */
+    public CompletableFuture<?> updateProjectTargetFolders() {
         if (myProject.isDisposed()) {
-            return;
+            return CompletableFuture.completedFuture(null);
         }
 
-        MavenFoldersImporter.updateProjectFoldersCoroutine(myProject, true)
+        return MavenFoldersImporter.updateProjectFoldersCoroutine(myProject, true)
             .then(CodeExecution.run(() -> VirtualFileManager.getInstance().asyncRefresh(null)))
-            .runAsync(CoroutineScope.of(myProject.coroutineContext()), null);
+            .runAsync(CoroutineScope.of(myProject.coroutineContext()), null)
+            .toFuture();
+    }
+
+    /**
+     * For the end of a build: what comes after it has to know the sources it generated.
+     */
+    public void updateProjectTargetFoldersAndWait() {
+        try {
+            updateProjectTargetFolders().get(UPDATE_FOLDERS_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        catch (ExecutionException | TimeoutException e) {
+            MavenLog.LOG.warn("The generated folders are not updated", e);
+        }
     }
 
     public CompletableFuture<?> importProjects() {

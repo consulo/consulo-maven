@@ -153,18 +153,24 @@ public class MavenRunner implements PersistentStateComponent<MavenRunnerSettings
                 }
 
                 if (!success.get()) {
-                    updateTargetFolders();
+                    updateTargetFoldersAndWait();
                     return false;
                 }
             }
 
-            updateTargetFolders();
+            updateTargetFoldersAndWait();
         }
         finally {
             // nothing to close — Build ToolWindow manages its own lifecycle
         }
 
         return true;
+    }
+
+    private void updateTargetFoldersAndWait() {
+        if (!myProject.isDisposed()) {
+            MavenProjectsManager.getInstance(myProject).updateProjectTargetFoldersAndWait();
+        }
     }
 
     private void updateTargetFolders() {
