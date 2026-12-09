@@ -18,6 +18,7 @@ import consulo.process.ProcessHandler;
 import consulo.process.event.ProcessAdapter;
 import consulo.process.event.ProcessEvent;
 import consulo.project.Project;
+import consulo.util.dataholder.Key;
 import jakarta.annotation.Nonnull;
 import jakarta.inject.Inject;
 import org.jetbrains.idea.maven.execution.MavenRunConfigurationType;
@@ -141,6 +142,7 @@ public class MavenCompilerRunner implements CompilerRunner {
         // do not allow run tests while compilation
         settings.setSkipTests(true);
 
+        MavenBuildOutputParser parser = new MavenBuildOutputParser(context);
         CountDownLatch latch = new CountDownLatch(1);
         AtomicBoolean success = new AtomicBoolean(true);
 
@@ -161,6 +163,11 @@ public class MavenCompilerRunner implements CompilerRunner {
                     return;
                 }
                 handler.addProcessListener(new ProcessAdapter() {
+                    @Override
+                    public void onTextAvailable(ProcessEvent event, Key outputType) {
+                        parser.accept(event.getText());
+                    }
+
                     @Override
                     public void processTerminated(@Nonnull ProcessEvent event) {
                         success.set(event.getExitCode() == 0);
@@ -184,7 +191,8 @@ public class MavenCompilerRunner implements CompilerRunner {
 
         mavenProjectsManager.updateProjectTargetFoldersAndWait();
 
-        if (!success.get()) {
+        parser.flush();
+        if (!success.get() && parser.getErrorCount() == 0) {
             context.newError(LocalizeValue.localizeTODO("Maven compilation failed")).add();
         }
 
