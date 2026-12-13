@@ -20,7 +20,6 @@ import consulo.application.WriteAction;
 import consulo.application.progress.ProgressIndicator;
 import consulo.application.progress.ProgressManager;
 import consulo.application.progress.Task;
-import consulo.application.util.function.Processor;
 import consulo.content.base.BinariesOrderRootType;
 import consulo.content.base.DocumentationOrderRootType;
 import consulo.content.base.SourcesOrderRootType;
@@ -40,8 +39,8 @@ import consulo.util.collection.SmartList;
 import consulo.util.io.FilePermissionCopier;
 import consulo.util.io.FileUtil;
 import consulo.util.lang.Pair;
-import consulo.util.lang.function.PairProcessor;
-import consulo.util.lang.ref.Ref;
+import consulo.util.lang.StringUtil;
+import consulo.util.lang.ref.SimpleReference;
 import consulo.virtualFileSystem.VirtualFile;
 import consulo.virtualFileSystem.VirtualFileManager;
 import consulo.virtualFileSystem.util.VirtualFileUtil;
@@ -63,6 +62,9 @@ import java.io.File;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiPredicate;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * @author Gregory.Shrago
@@ -71,29 +73,29 @@ public class RepositoryAttachHandler {
     @Nullable
     @RequiredUIAccess
     public static NewLibraryConfiguration chooseLibraryAndDownload(
-        final @Nonnull Project project,
-        final @Nullable String initialFilter,
+        @Nonnull Project project,
+        @Nullable String initialFilter,
         JComponent parentComponent
     ) {
-        final RepositoryAttachDialog dialog = new RepositoryAttachDialog(project, false, initialFilter);
+        RepositoryAttachDialog dialog = new RepositoryAttachDialog(project, false, initialFilter);
         dialog.setTitle("Download Library From Maven Repository");
         dialog.show();
         if (dialog.getExitCode() != DialogWrapper.OK_EXIT_CODE) {
             return null;
         }
 
-        final String copyTo = dialog.getDirectoryPath();
+        String copyTo = dialog.getDirectoryPath();
         final String coord = dialog.getCoordinateText();
-        final boolean attachJavaDoc = dialog.getAttachJavaDoc();
-        final boolean attachSources = dialog.getAttachSources();
-        final SmartList<MavenExtraArtifactType> extraTypes = new SmartList<>();
+        boolean attachJavaDoc = dialog.getAttachJavaDoc();
+        boolean attachSources = dialog.getAttachSources();
+        SmartList<MavenExtraArtifactType> extraTypes = new SmartList<>();
         if (attachSources) {
             extraTypes.add(MavenExtraArtifactType.SOURCES);
         }
         if (attachJavaDoc) {
             extraTypes.add(MavenExtraArtifactType.DOCS);
         }
-        final Ref<NewLibraryConfiguration> result = Ref.create(null);
+        SimpleReference<NewLibraryConfiguration> result = SimpleReference.create(null);
         resolveLibrary(
             project,
             coord,
@@ -115,13 +117,13 @@ public class RepositoryAttachHandler {
                         }
                     });
 
-                    final StringBuilder sb = new StringBuilder();
-                    final String title = "The following files were downloaded:";
+                    StringBuilder sb = new StringBuilder();
+                    String title = "The following files were downloaded:";
                     sb.append("<ol>");
                     for (MavenArtifact each : artifacts) {
                         sb.append("<li>");
                         sb.append(each.getFile().getName());
-                        final String scope = each.getScope();
+                        String scope = each.getScope();
                         if (scope != null) {
                             sb.append(" (");
                             sb.append(scope);
@@ -136,7 +138,6 @@ public class RepositoryAttachHandler {
                         .content(LocalizeValue.localizeTODO(sb.toString()))
                         .notify(project);
                 }
-                return true;
             }
         );
 
@@ -148,8 +149,8 @@ public class RepositoryAttachHandler {
     }
 
     private static List<OrderRoot> createRoots(Collection<MavenArtifact> artifacts, String copyTo) {
-        final List<OrderRoot> result = new ArrayList<>();
-        final VirtualFileManager manager = VirtualFileManager.getInstance();
+        List<OrderRoot> result = new ArrayList<>();
+        VirtualFileManager manager = VirtualFileManager.getInstance();
         for (MavenArtifact each : artifacts) {
             try {
                 File repoFile = each.getFile();
@@ -162,8 +163,8 @@ public class RepositoryAttachHandler {
                 }
                 // search for jar file first otherwise lib root won't be found!
                 manager.refreshAndFindFileByUrl(VirtualFileUtil.pathToUrl(FileUtil.toSystemIndependentName(toFile.getPath())));
-                final String url = VirtualFileUtil.getUrlForLibraryRoot(toFile);
-                final VirtualFile file = manager.refreshAndFindFileByUrl(url);
+                String url = VirtualFileUtil.getUrlForLibraryRoot(toFile);
+                VirtualFile file = manager.refreshAndFindFileByUrl(url);
                 if (file != null) {
                     String rootType;
                     if (MavenExtraArtifactType.DOCS.getDefaultClassifier().equals(each.getClassifier())) {
@@ -186,10 +187,11 @@ public class RepositoryAttachHandler {
     }
 
     public static void searchArtifacts(
-        final Project project, String coord,
-        final PairProcessor<Collection<Pair<MavenArtifactInfo, MavenRepositoryInfo>>, Boolean> resultProcessor
+        Project project,
+        String coord,
+        BiPredicate<Collection<Pair<MavenArtifactInfo, MavenRepositoryInfo>>, Boolean> resultProcessor
     ) {
-        if (coord == null || coord.length() == 0) {
+        if (StringUtil.isEmpty(coord)) {
             return;
         }
         final MavenArtifactInfo template;
@@ -204,23 +206,23 @@ public class RepositoryAttachHandler {
             public void run(@Nonnull ProgressIndicator indicator) {
                 String[] urls = MavenRepositoryServicesManager.getServiceUrls();
                 boolean tooManyResults = false;
-                final AtomicBoolean proceedFlag = new AtomicBoolean(true);
+                AtomicBoolean proceedFlag = new AtomicBoolean(true);
 
                 for (int i = 0, length = urls.length; i < length; i++) {
                     if (!proceedFlag.get()) {
                         break;
                     }
-                    final List<Pair<MavenArtifactInfo, MavenRepositoryInfo>> resultList = new ArrayList<>();
+                    List<Pair<MavenArtifactInfo, MavenRepositoryInfo>> resultList = new ArrayList<>();
                     try {
                         String serviceUrl = urls[i];
-                        final List<MavenArtifactInfo> artifacts;
+                        List<MavenArtifactInfo> artifacts;
                         artifacts = MavenRepositoryServicesManager.findArtifacts(template, serviceUrl);
                         if (!artifacts.isEmpty()) {
                             if (!proceedFlag.get()) {
                                 break;
                             }
-                            final List<MavenRepositoryInfo> repositories = MavenRepositoryServicesManager.getRepositories(serviceUrl);
-                            final HashMap<String, MavenRepositoryInfo> map = new HashMap<>();
+                            List<MavenRepositoryInfo> repositories = MavenRepositoryServicesManager.getRepositories(serviceUrl);
+                            Map<String, MavenRepositoryInfo> map = new HashMap<>();
                             for (MavenRepositoryInfo repository : repositories) {
                                 map.put(repository.getId(), repository);
                             }
@@ -241,9 +243,9 @@ public class RepositoryAttachHandler {
                         if (!proceedFlag.get()) {
                             break;
                         }
-                        final Boolean aBoolean = i == length - 1 ? tooManyResults : null;
+                        Boolean aBoolean = i == length - 1 ? tooManyResults : null;
                         Application.get().invokeLater(
-                            () -> proceedFlag.set(resultProcessor.process(resultList, aBoolean)),
+                            () -> proceedFlag.set(resultProcessor.test(resultList, aBoolean)),
                             () -> !proceedFlag.get()
                         );
                     }
@@ -255,16 +257,16 @@ public class RepositoryAttachHandler {
     public static void searchRepositories(
         final Project project,
         final Collection<String> nexusUrls,
-        final Processor<Collection<MavenRepositoryInfo>> resultProcessor
+        final Predicate<Collection<MavenRepositoryInfo>> resultProcessor
     ) {
         ProgressManager.getInstance().run(new Task.Backgroundable(project, "Maven", false) {
             @Override
             public void run(@Nonnull ProgressIndicator indicator) {
-                final Ref<List<MavenRepositoryInfo>> result = Ref.create(Collections.<MavenRepositoryInfo>emptyList());
+                SimpleReference<List<MavenRepositoryInfo>> result = SimpleReference.create(Collections.<MavenRepositoryInfo>emptyList());
                 try {
-                    final ArrayList<MavenRepositoryInfo> repoList = new ArrayList<>();
+                    List<MavenRepositoryInfo> repoList = new ArrayList<>();
                     for (String nexusUrl : nexusUrls) {
-                        final List<MavenRepositoryInfo> repositories;
+                        List<MavenRepositoryInfo> repositories;
                         try {
                             repositories = MavenRepositoryServicesManager.getRepositories(nexusUrl);
                         }
@@ -280,21 +282,21 @@ public class RepositoryAttachHandler {
                     MavenLog.LOG.error(e);
                 }
                 finally {
-                    Application.get().invokeLater(() -> resultProcessor.process(result.get()));
+                    Application.get().invokeLater(() -> resultProcessor.test(result.get()));
                 }
             }
         });
     }
 
     private static void resolveLibrary(
-        final Project project,
-        final String coord,
-        final List<MavenExtraArtifactType> extraTypes,
-        final Collection<MavenRepositoryInfo> repositories,
-        final Processor<List<MavenArtifact>> resultProcessor
+        Project project,
+        String coord,
+        List<MavenExtraArtifactType> extraTypes,
+        Collection<MavenRepositoryInfo> repositories,
+        Consumer<List<MavenArtifact>> resultProcessor
     ) {
         final MavenId mavenId = getMavenId(coord);
-        final Task task = new Task.Modal(project, "Maven", false) {
+        Task task = new Task.Modal(project, "Maven", false) {
             @Override
             public void run(@Nonnull ProgressIndicator indicator) {
                 doResolveInner(project, mavenId, extraTypes, repositories, resultProcessor, indicator);
@@ -308,18 +310,18 @@ public class RepositoryAttachHandler {
         MavenId mavenId,
         List<MavenExtraArtifactType> extraTypes,
         Collection<MavenRepositoryInfo> repositories,
-        final Processor<List<MavenArtifact>> resultProcessor,
+        Consumer<List<MavenArtifact>> resultProcessor,
         ProgressIndicator indicator
     ) {
         boolean cancelled = false;
-        final Collection<MavenArtifact> result = new LinkedHashSet<>();
+        Collection<MavenArtifact> result = new LinkedHashSet<>();
         MavenEmbeddersManager manager = MavenProjectsManager.getInstance(project).getEmbeddersManager();
         MavenEmbedderWrapper embedder = manager.getEmbedder(MavenEmbeddersManager.FOR_DOWNLOAD);
         try {
             MavenSyncConsole syncConsole = MavenProjectsManager.getInstance(project).getSyncConsole();
             embedder.customizeForResolve(syncConsole, new MavenProgressIndicator(indicator));
-            final List<MavenRemoteRepository> remoteRepositories = convertRepositories(repositories);
-            final List<MavenArtifact> firstResult = embedder.resolveTransitively(
+            List<MavenRemoteRepository> remoteRepositories = convertRepositories(repositories);
+            List<MavenArtifact> firstResult = embedder.resolveTransitively(
                 Collections.singletonList(new MavenArtifactInfo(mavenId, "jar", null)), remoteRepositories);
             for (MavenArtifact artifact : firstResult) {
                 if (!artifact.isResolved()) {
@@ -332,8 +334,8 @@ public class RepositoryAttachHandler {
             }
             // download docs & sources
             if (!extraTypes.isEmpty()) {
-                final HashSet<String> allowedClassifiers = new HashSet<>();
-                final Collection<MavenArtifactInfo> resolve = new LinkedHashSet<>();
+                Set<String> allowedClassifiers = new HashSet<>();
+                Collection<MavenArtifactInfo> resolve = new LinkedHashSet<>();
                 for (MavenExtraArtifactType extraType : extraTypes) {
                     allowedClassifiers.add(extraType.getDefaultClassifier());
                     resolve.add(new MavenArtifactInfo(mavenId, extraType.getDefaultExtension(), extraType.getDefaultClassifier()));
@@ -348,7 +350,7 @@ public class RepositoryAttachHandler {
                         ));
                     }
                 }
-                final List<MavenArtifact> secondResult = embedder.resolveTransitively(new ArrayList<>(resolve), remoteRepositories);
+                List<MavenArtifact> secondResult = embedder.resolveTransitively(new ArrayList<>(resolve), remoteRepositories);
                 for (MavenArtifact artifact : secondResult) {
                     if (!artifact.isResolved()) {
                         continue;
@@ -369,10 +371,7 @@ public class RepositoryAttachHandler {
         finally {
             manager.release(embedder);
             if (!cancelled) {
-                Application.get().invokeAndWait(
-                    () -> resultProcessor.process(new ArrayList<>(result)),
-                    indicator.getModalityState()
-                );
+                Application.get().invokeAndWait(() -> resultProcessor.accept(new ArrayList<>(result)), indicator.getModalityState());
             }
         }
     }
@@ -387,8 +386,8 @@ public class RepositoryAttachHandler {
         return result;
     }
 
-    public static MavenId getMavenId(final String coord) {
-        final String[] parts = coord.split(":");
+    public static MavenId getMavenId(String coord) {
+        String[] parts = coord.split(":");
         return new MavenId(
             parts.length > 0 ? parts[0] : null,
             parts.length > 1 ? parts[1] : null,

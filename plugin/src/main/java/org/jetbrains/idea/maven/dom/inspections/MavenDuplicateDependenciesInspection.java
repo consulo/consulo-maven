@@ -17,17 +17,17 @@ package org.jetbrains.idea.maven.dom.inspections;
 
 import consulo.annotation.access.RequiredReadAction;
 import consulo.annotation.component.ExtensionImpl;
-import consulo.application.util.function.Processor;
 import consulo.language.editor.annotation.HighlightSeverity;
 import consulo.language.editor.rawHighlight.HighlightDisplayLevel;
 import consulo.localize.LocalizeValue;
 import consulo.util.lang.Comparing;
 import consulo.util.lang.StringUtil;
 import consulo.virtualFileSystem.VirtualFile;
-import consulo.xml.language.psi.XmlTag;
 import consulo.xml.dom.DomFileElement;
 import consulo.xml.dom.editor.BasicDomElementsInspection;
 import consulo.xml.dom.editor.DomElementAnnotationHolder;
+import consulo.xml.language.psi.XmlTag;
+import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import org.jetbrains.idea.maven.dom.MavenDomProjectProcessorUtils;
 import org.jetbrains.idea.maven.dom.MavenDomUtil;
@@ -36,9 +36,8 @@ import org.jetbrains.idea.maven.dom.model.MavenDomProjectModel;
 import org.jetbrains.idea.maven.localize.MavenDomLocalize;
 import org.jetbrains.idea.maven.project.MavenProject;
 
-import jakarta.annotation.Nonnull;
-
 import java.util.*;
+import java.util.function.Predicate;
 
 @ExtensionImpl
 public class MavenDuplicateDependenciesInspection extends BasicDomElementsInspection<MavenDomProjectModel, Object> {
@@ -59,11 +58,8 @@ public class MavenDuplicateDependenciesInspection extends BasicDomElementsInspec
     }
 
     @RequiredReadAction
-    private static void checkMavenProjectModel(
-        @Nonnull MavenDomProjectModel projectModel,
-        @Nonnull DomElementAnnotationHolder holder
-    ) {
-        final Map<String, Set<MavenDomDependency>> allDuplicates = getDuplicateDependenciesMap(projectModel);
+    private static void checkMavenProjectModel(@Nonnull MavenDomProjectModel projectModel, @Nonnull DomElementAnnotationHolder holder) {
+        Map<String, Set<MavenDomDependency>> allDuplicates = getDuplicateDependenciesMap(projectModel);
 
         for (MavenDomDependency dependency : projectModel.getDependencies().getDependencies()) {
             String id = createId(dependency);
@@ -178,10 +174,11 @@ public class MavenDuplicateDependenciesInspection extends BasicDomElementsInspec
     }
 
     @Nonnull
+    @RequiredReadAction
     private static Map<String, Set<MavenDomDependency>> getDuplicateDependenciesMap(MavenDomProjectModel projectModel) {
-        final Map<String, Set<MavenDomDependency>> allDependencies = new HashMap<>();
+        Map<String, Set<MavenDomDependency>> allDependencies = new HashMap<>();
 
-        Processor<MavenDomProjectModel> collectProcessor = model -> {
+        Predicate<MavenDomProjectModel> collectProcessor = model -> {
             for (MavenDomDependency dependency : model.getDependencies().getDependencies()) {
                 String mavenId = createId(dependency);
                 if (mavenId != null) {

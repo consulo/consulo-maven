@@ -16,31 +16,31 @@
 package org.jetbrains.idea.maven.dom;
 
 import consulo.annotation.access.RequiredReadAction;
-import consulo.application.util.function.Processor;
 import consulo.language.psi.PsiElement;
 import consulo.maven.rt.server.common.model.MavenId;
 import consulo.project.Project;
 import consulo.util.collection.ContainerUtil;
 import consulo.util.collection.SmartList;
 import consulo.util.lang.StringUtil;
-import consulo.util.lang.ref.Ref;
+import consulo.util.lang.ref.SimpleReference;
 import consulo.virtualFileSystem.VirtualFile;
-import consulo.xml.language.psi.XmlFile;
-import consulo.xml.language.psi.XmlTag;
 import consulo.xml.dom.DomUtil;
 import consulo.xml.dom.GenericDomValue;
+import consulo.xml.language.psi.XmlFile;
+import consulo.xml.language.psi.XmlTag;
 import consulo.xml.util.xml.impl.GenericDomValueReference;
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import org.jetbrains.idea.maven.dom.model.*;
 import org.jetbrains.idea.maven.project.*;
 import org.jetbrains.idea.maven.utils.MavenUtil;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 public class MavenDomProjectProcessorUtils {
     private MavenDomProjectProcessorUtils() {
@@ -48,7 +48,7 @@ public class MavenDomProjectProcessorUtils {
 
     @Nonnull
     @RequiredReadAction
-    public static Set<MavenDomProjectModel> getChildrenProjects(@Nonnull final MavenDomProjectModel model) {
+    public static Set<MavenDomProjectModel> getChildrenProjects(@Nonnull MavenDomProjectModel model) {
         Set<MavenDomProjectModel> models = new HashSet<>();
 
         collectChildrenProjects(model, models);
@@ -57,10 +57,10 @@ public class MavenDomProjectProcessorUtils {
     }
 
     @RequiredReadAction
-    private static void collectChildrenProjects(@Nonnull final MavenDomProjectModel model, @Nonnull Set<MavenDomProjectModel> models) {
+    private static void collectChildrenProjects(@Nonnull MavenDomProjectModel model, @Nonnull Set<MavenDomProjectModel> models) {
         MavenProject mavenProject = MavenDomUtil.findProject(model);
         if (mavenProject != null) {
-            final Project project = model.getManager().getProject();
+            Project project = model.getManager().getProject();
             for (MavenProject inheritor : MavenProjectsManager.getInstance(project).findInheritors(mavenProject)) {
                 MavenDomProjectModel inheritorProjectModel = MavenDomUtil.getMavenDomProjectModel(project, inheritor.getFile());
                 if (inheritorProjectModel != null && !models.contains(inheritorProjectModel)) {
@@ -73,10 +73,10 @@ public class MavenDomProjectProcessorUtils {
 
     @Nonnull
     @RequiredReadAction
-    public static Set<MavenDomProjectModel> collectParentProjects(@Nonnull final MavenDomProjectModel projectDom) {
-        final Set<MavenDomProjectModel> parents = new HashSet<>();
+    public static Set<MavenDomProjectModel> collectParentProjects(@Nonnull MavenDomProjectModel projectDom) {
+        Set<MavenDomProjectModel> parents = new HashSet<>();
 
-        Processor<MavenDomProjectModel> collectProcessor = model -> {
+        Predicate<MavenDomProjectModel> collectProcessor = model -> {
             parents.add(model);
             return false;
         };
@@ -86,10 +86,7 @@ public class MavenDomProjectProcessorUtils {
     }
 
     @RequiredReadAction
-    public static void processParentProjects(
-        @Nonnull final MavenDomProjectModel projectDom,
-        @Nonnull final Processor<MavenDomProjectModel> processor
-    ) {
+    public static void processParentProjects(@Nonnull MavenDomProjectModel projectDom, @Nonnull Predicate<MavenDomProjectModel> processor) {
         Set<MavenDomProjectModel> processed = new HashSet<>();
         Project project = projectDom.getManager().getProject();
         MavenDomProjectModel parent = findParent(projectDom, project);
@@ -98,7 +95,7 @@ public class MavenDomProjectProcessorUtils {
                 break;
             }
             processed.add(parent);
-            if (processor.process(parent)) {
+            if (processor.test(parent)) {
                 break;
             }
 
@@ -119,7 +116,9 @@ public class MavenDomProjectProcessorUtils {
             return null;
         }
 
-        MavenId id = new MavenId(mavenDomParent.getGroupId().getStringValue(), mavenDomParent.getArtifactId().getStringValue(),
+        MavenId id = new MavenId(
+            mavenDomParent.getGroupId().getStringValue(),
+            mavenDomParent.getArtifactId().getStringValue(),
             mavenDomParent.getVersion().getStringValue()
         );
         MavenProject mavenProject = MavenProjectsManager.getInstance(project).findProject(id);
@@ -129,11 +128,7 @@ public class MavenDomProjectProcessorUtils {
 
     @Nullable
     @RequiredReadAction
-    public static XmlTag searchProperty(
-        @Nonnull final String propertyName,
-        @Nonnull MavenDomProjectModel projectDom,
-        @Nonnull final Project project
-    ) {
+    public static XmlTag searchProperty(@Nonnull String propertyName, @Nonnull MavenDomProjectModel projectDom, @Nonnull Project project) {
         SearchProcessor<XmlTag, MavenDomProperties> searchProcessor = new SearchProcessor<>() {
             @Override
             protected XmlTag find(MavenDomProperties element) {
@@ -162,10 +157,10 @@ public class MavenDomProjectProcessorUtils {
     }
 
     @RequiredReadAction
-    public static Set<XmlTag> collectProperties(@Nonnull MavenDomProjectModel projectDom, @Nonnull final Project project) {
-        final Set<XmlTag> properties = new HashSet<>();
+    public static Set<XmlTag> collectProperties(@Nonnull MavenDomProjectModel projectDom, @Nonnull Project project) {
+        Set<XmlTag> properties = new HashSet<>();
 
-        Processor<MavenDomProperties> collectProcessor = mavenDomProperties -> {
+        Predicate<MavenDomProperties> collectProcessor = mavenDomProperties -> {
             XmlTag propertiesTag = mavenDomProperties.getXmlTag();
             if (propertiesTag != null) {
                 ContainerUtil.addAll(properties, propertiesTag.getSubTags());
@@ -180,8 +175,8 @@ public class MavenDomProjectProcessorUtils {
 
     @Nonnull
     @RequiredReadAction
-    public static Set<MavenDomDependency> searchDependencyUsages(@Nonnull final MavenDomDependency dependency) {
-        final MavenDomProjectModel model = dependency.getParentOfType(MavenDomProjectModel.class, false);
+    public static Set<MavenDomDependency> searchDependencyUsages(@Nonnull MavenDomDependency dependency) {
+        MavenDomProjectModel model = dependency.getParentOfType(MavenDomProjectModel.class, false);
         if (model != null) {
             DependencyConflictId dependencyId = DependencyConflictId.create(dependency);
             if (dependencyId != null) {
@@ -194,13 +189,13 @@ public class MavenDomProjectProcessorUtils {
     @Nonnull
     @RequiredReadAction
     public static Set<MavenDomDependency> searchDependencyUsages(
-        @Nonnull final MavenDomProjectModel model,
-        @Nonnull final DependencyConflictId dependencyId,
-        @Nonnull final Set<MavenDomDependency> excludes
+        @Nonnull MavenDomProjectModel model,
+        @Nonnull DependencyConflictId dependencyId,
+        @Nonnull Set<MavenDomDependency> excludes
     ) {
         Project project = model.getManager().getProject();
-        final Set<MavenDomDependency> usages = new HashSet<>();
-        Processor<MavenDomProjectModel> collectProcessor = mavenDomProjectModel -> {
+        Set<MavenDomDependency> usages = new HashSet<>();
+        Predicate<MavenDomProjectModel> collectProcessor = mavenDomProjectModel -> {
             if (!model.equals(mavenDomProjectModel)) {
                 for (MavenDomDependency domDependency : mavenDomProjectModel.getDependencies().getDependencies()) {
                     if (excludes.contains(domDependency)) {
@@ -222,7 +217,7 @@ public class MavenDomProjectProcessorUtils {
 
     @Nonnull
     @RequiredReadAction
-    public static Collection<MavenDomPlugin> searchManagedPluginUsages(@Nonnull final MavenDomPlugin plugin) {
+    public static Collection<MavenDomPlugin> searchManagedPluginUsages(@Nonnull MavenDomPlugin plugin) {
         String artifactId = plugin.getArtifactId().getStringValue();
         if (artifactId == null) {
             return Collections.emptyList();
@@ -241,15 +236,15 @@ public class MavenDomProjectProcessorUtils {
     @Nonnull
     @RequiredReadAction
     public static Collection<MavenDomPlugin> searchManagedPluginUsages(
-        @Nonnull final MavenDomProjectModel model,
-        @Nullable final String groupId,
-        @Nonnull final String artifactId
+        @Nonnull MavenDomProjectModel model,
+        @Nullable String groupId,
+        @Nonnull String artifactId
     ) {
         Project project = model.getManager().getProject();
 
-        final Set<MavenDomPlugin> usages = new HashSet<>();
+        Set<MavenDomPlugin> usages = new HashSet<>();
 
-        Processor<MavenDomProjectModel> collectProcessor = mavenDomProjectModel -> {
+        Predicate<MavenDomProjectModel> collectProcessor = mavenDomProjectModel -> {
             for (MavenDomPlugin domPlugin : mavenDomProjectModel.getBuild().getPlugins().getPlugins()) {
                 if (MavenPluginDomUtil.isPlugin(domPlugin, groupId, artifactId)) {
                     usages.add(domPlugin);
@@ -266,7 +261,7 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     public static void processChildrenRecursively(
         @Nullable MavenDomProjectModel model,
-        @Nonnull Processor<MavenDomProjectModel> processor
+        @Nonnull Predicate<MavenDomProjectModel> processor
     ) {
         processChildrenRecursively(model, processor, true);
     }
@@ -274,7 +269,7 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     public static void processChildrenRecursively(
         @Nullable MavenDomProjectModel model,
-        @Nonnull Processor<MavenDomProjectModel> processor,
+        @Nonnull Predicate<MavenDomProjectModel> processor,
         boolean processCurrentModel
     ) {
         if (model != null) {
@@ -291,7 +286,7 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     public static void processChildrenRecursively(
         @Nullable MavenDomProjectModel model,
-        @Nonnull Processor<MavenDomProjectModel> processor,
+        @Nonnull Predicate<MavenDomProjectModel> processor,
         @Nonnull Project project,
         @Nonnull Set<MavenDomProjectModel> processedModels,
         boolean strict
@@ -299,7 +294,7 @@ public class MavenDomProjectProcessorUtils {
         if (model != null && !processedModels.contains(model)) {
             processedModels.add(model);
 
-            if (strict && processor.process(model)) {
+            if (strict && processor.test(model)) {
                 return;
             }
 
@@ -316,31 +311,28 @@ public class MavenDomProjectProcessorUtils {
 
     @Nullable
     @RequiredReadAction
-    public static MavenDomDependency searchManagingDependency(@Nonnull final MavenDomDependency dependency) {
+    public static MavenDomDependency searchManagingDependency(@Nonnull MavenDomDependency dependency) {
         return searchManagingDependency(dependency, dependency.getManager().getProject());
     }
 
     @Nullable
     @RequiredReadAction
-    public static MavenDomDependency searchManagingDependency(
-        @Nonnull final MavenDomDependency dependency,
-        @Nonnull final Project project
-    ) {
-        final DependencyConflictId depId = DependencyConflictId.create(dependency);
+    public static MavenDomDependency searchManagingDependency(@Nonnull MavenDomDependency dependency, @Nonnull Project project) {
+        DependencyConflictId depId = DependencyConflictId.create(dependency);
         if (depId == null) {
             return null;
         }
 
-        final MavenDomProjectModel model = dependency.getParentOfType(MavenDomProjectModel.class, false);
+        MavenDomProjectModel model = dependency.getParentOfType(MavenDomProjectModel.class, false);
         if (model == null) {
             return null;
         }
 
-        final Ref<MavenDomDependency> res = new Ref<>();
+        SimpleReference<MavenDomDependency> res = new SimpleReference<>();
 
-        Processor<MavenDomDependency> processor = dependency1 -> {
-            if (depId.equals(DependencyConflictId.create(dependency1))) {
-                res.set(dependency1);
+        Predicate<MavenDomDependency> processor = domDependency -> {
+            if (depId.equals(DependencyConflictId.create(domDependency))) {
+                res.set(domDependency);
                 return true;
             }
 
@@ -354,9 +346,9 @@ public class MavenDomProjectProcessorUtils {
 
     @Nullable
     @RequiredReadAction
-    public static MavenDomPlugin searchManagingPlugin(@Nonnull final MavenDomPlugin plugin) {
-        final String artifactId = plugin.getArtifactId().getStringValue();
-        final String groupId = plugin.getGroupId().getStringValue();
+    public static MavenDomPlugin searchManagingPlugin(@Nonnull MavenDomPlugin plugin) {
+        String artifactId = plugin.getArtifactId().getStringValue();
+        String groupId = plugin.getGroupId().getStringValue();
         if (artifactId == null) {
             return null;
         }
@@ -392,10 +384,10 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     public static boolean processDependenciesInDependencyManagement(
         @Nonnull MavenDomProjectModel projectDom,
-        @Nonnull final Processor<MavenDomDependency> processor,
-        @Nonnull final Project project
+        @Nonnull Predicate<MavenDomDependency> processor,
+        @Nonnull Project project
     ) {
-        Processor<MavenDomDependencies> managedDependenciesListProcessor = dependencies -> {
+        Predicate<MavenDomDependencies> managedDependenciesListProcessor = dependencies -> {
             SmartList<MavenDomDependency> importDependencies = null;
 
             for (MavenDomDependency domDependency : dependencies.getDependencies()) {
@@ -406,7 +398,7 @@ public class MavenDomProjectProcessorUtils {
 
                     importDependencies.add(domDependency);
                 }
-                else if (processor.process(domDependency)) {
+                else if (processor.test(domDependency)) {
                     return true;
                 }
             }
@@ -422,7 +414,7 @@ public class MavenDomProjectProcessorUtils {
                             MavenDomProjectModel dependModel = MavenDomUtil.getMavenDomModel(xmlFile, MavenDomProjectModel.class);
                             if (dependModel != null) {
                                 for (MavenDomDependency dep : dependModel.getDependencyManagement().getDependencies().getDependencies()) {
-                                    if (processor.process(dep)) {
+                                    if (processor.test(dep)) {
                                         return true;
                                     }
                                 }
@@ -444,7 +436,7 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     public static boolean processDependencies(
         @Nonnull MavenDomProjectModel projectDom,
-        @Nonnull final Processor<MavenDomDependencies> processor
+        @Nonnull Predicate<MavenDomDependencies> processor
     ) {
         Function<MavenDomProjectModelBase, MavenDomDependencies> domFunction = MavenDomProjectModelBase::getDependencies;
 
@@ -454,8 +446,8 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     public static boolean processProperties(
         @Nonnull MavenDomProjectModel projectDom,
-        @Nonnull final Processor<MavenDomProperties> processor,
-        @Nonnull final Project project
+        @Nonnull Predicate<MavenDomProperties> processor,
+        @Nonnull Project project
     ) {
         Function<MavenDomProjectModelBase, MavenDomProperties> domFunction = MavenDomProjectModelBase::getProperties;
 
@@ -465,10 +457,10 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     public static <T> boolean process(
         @Nonnull MavenDomProjectModel projectDom,
-        @Nonnull final Processor<T> processor,
-        @Nonnull final Project project,
-        @Nonnull final Function<? super MavenDomProfile, T> domProfileFunction,
-        @Nonnull final Function<? super MavenDomProjectModel, T> projectDomFunction
+        @Nonnull Predicate<T> processor,
+        @Nonnull Project project,
+        @Nonnull Function<? super MavenDomProfile, T> domProfileFunction,
+        @Nonnull Function<? super MavenDomProjectModel, T> projectDomFunction
     ) {
         return process(projectDom, processor, project, domProfileFunction, projectDomFunction, new HashSet<>());
     }
@@ -476,11 +468,11 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     public static <T> boolean process(
         @Nonnull MavenDomProjectModel projectDom,
-        @Nonnull final Processor<T> processor,
-        @Nonnull final Project project,
-        @Nonnull final Function<? super MavenDomProfile, T> domProfileFunction,
-        @Nonnull final Function<? super MavenDomProjectModel, T> projectDomFunction,
-        final Set<MavenDomProjectModel> processed
+        @Nonnull Predicate<T> processor,
+        @Nonnull Project project,
+        @Nonnull Function<? super MavenDomProfile, T> domProfileFunction,
+        @Nonnull Function<? super MavenDomProjectModel, T> projectDomFunction,
+        Set<MavenDomProjectModel> processed
     ) {
         if (processed.contains(projectDom)) {
             return true;
@@ -502,7 +494,7 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     private static <T> boolean processParentProjectFile(
         MavenDomProjectModel projectDom,
-        final Processor<T> processor,
+        final Predicate<T> processor,
         final Project project,
         final Function<? super MavenDomProfile, T> domProfileFunction,
         final Function<? super MavenDomProjectModel, T> projectDomFunction,
@@ -530,7 +522,7 @@ public class MavenDomProjectProcessorUtils {
     @RequiredReadAction
     private static <T> boolean processSettingsXml(
         @Nullable MavenProject mavenProject,
-        @Nonnull Processor<T> processor,
+        @Nonnull Predicate<T> processor,
         @Nonnull Project project,
         Function<? super MavenDomProfile, T> domProfileFunction
     ) {
@@ -553,7 +545,7 @@ public class MavenDomProjectProcessorUtils {
     private static <T> boolean processProject(
         MavenDomProjectModel projectDom,
         MavenProject mavenProjectOrNull,
-        Processor<T> processor,
+        Predicate<T> processor,
         Project project,
         Function<? super MavenDomProfile, T> domProfileFunction,
         Function<? super MavenDomProjectModel, T> projectDomFunction
@@ -567,14 +559,14 @@ public class MavenDomProjectProcessorUtils {
         }
 
         T t = projectDomFunction.apply(projectDom);
-        return t != null && processor.process(t);
+        return t != null && processor.test(t);
     }
 
     @RequiredReadAction
     private static <T> boolean processProfilesXml(
         VirtualFile projectFile,
         MavenProject mavenProjectOrNull,
-        Processor<T> processor,
+        Predicate<T> processor,
         Project project,
         Function<? super MavenDomProfile, T> f
     ) {
@@ -590,17 +582,17 @@ public class MavenDomProjectProcessorUtils {
     private static <T> boolean processProfiles(
         MavenDomProfiles profilesDom,
         MavenProject mavenProjectOrNull,
-        Processor<T> processor,
+        Predicate<T> processor,
         Function<? super MavenDomProfile, T> f
     ) {
-        Collection<String> activePropfiles =
+        Collection<String> activePropFiles =
             mavenProjectOrNull == null ? null : mavenProjectOrNull.getActivatedProfilesIds().getEnabledProfiles();
         for (MavenDomProfile each : profilesDom.getProfiles()) {
             XmlTag idTag = each.getId().getXmlTag();
             if (idTag == null) {
                 continue;
             }
-            if (activePropfiles != null && !activePropfiles.contains(idTag.getValue().getTrimmedText())) {
+            if (activePropFiles != null && !activePropFiles.contains(idTag.getValue().getTrimmedText())) {
                 continue;
             }
 
@@ -611,9 +603,9 @@ public class MavenDomProjectProcessorUtils {
         return false;
     }
 
-    private static <T> boolean processProfile(MavenDomProfile profileDom, Processor<T> processor, Function<? super MavenDomProfile, T> f) {
+    private static <T> boolean processProfile(MavenDomProfile profileDom, Predicate<T> processor, Function<? super MavenDomProfile, T> f) {
         T t = f.apply(profileDom);
-        return t != null && processor.process(t);
+        return t != null && processor.test(t);
     }
 
     public abstract static class DomParentProjectFileProcessor<T> extends MavenParentProjectFileProcessor<T> {
@@ -649,11 +641,11 @@ public class MavenDomProjectProcessorUtils {
         }
     }
 
-    public abstract static class SearchProcessor<R, T> implements Processor<T> {
+    public abstract static class SearchProcessor<R, T> implements Predicate<T> {
         private R myResult;
 
         @Override
-        public final boolean process(T t) {
+        public final boolean test(T t) {
             R res = find(t);
             if (res != null) {
                 myResult = res;

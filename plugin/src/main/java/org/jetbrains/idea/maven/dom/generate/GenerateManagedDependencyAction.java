@@ -17,11 +17,12 @@ package org.jetbrains.idea.maven.dom.generate;
 
 import com.google.common.base.Predicates;
 import com.google.common.collect.Maps;
-import consulo.application.AllIcons;
+import consulo.annotation.access.RequiredReadAction;
+import consulo.annotation.access.RequiredWriteAction;
 import consulo.application.Result;
-import consulo.application.util.function.Processor;
 import consulo.codeEditor.Editor;
 import consulo.language.editor.WriteCommandAction;
+import consulo.platform.base.icon.PlatformIconGroup;
 import consulo.ui.annotation.RequiredUIAccess;
 import consulo.util.lang.StringUtil;
 import consulo.xml.util.xml.ui.actions.generate.GenerateDomElementAction;
@@ -34,10 +35,11 @@ import org.jetbrains.idea.maven.dom.model.MavenDomProjectModel;
 import org.jetbrains.idea.maven.localize.MavenDomLocalize;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 public class GenerateManagedDependencyAction extends GenerateDomElementAction {
     public GenerateManagedDependencyAction() {
-        super(new MavenOverridingDependencyGenerateProvider(), AllIcons.Nodes.PpLib);
+        super(new MavenOverridingDependencyGenerateProvider(), PlatformIconGroup.nodesPplib());
     }
 
     @Override
@@ -67,6 +69,7 @@ public class GenerateManagedDependencyAction extends GenerateDomElementAction {
             if (!dependenciesToOverride.isEmpty()) {
                 return new WriteCommandAction<MavenDomDependency>(editor.getProject(), mavenModel.getXmlTag().getContainingFile()) {
                     @Override
+                    @RequiredWriteAction
                     protected void run(Result result) throws Throwable {
                         for (MavenDomDependency parentDependency : dependenciesToOverride) {
                             String groupId = parentDependency.getGroupId().getStringValue();
@@ -93,8 +96,8 @@ public class GenerateManagedDependencyAction extends GenerateDomElementAction {
         }
     }
 
-    private static Set<DependencyConflictId> collectExistingDependencies(@Nonnull final MavenDomProjectModel model) {
-        final Set<DependencyConflictId> existingDependencies = new HashSet<>();
+    private static Set<DependencyConflictId> collectExistingDependencies(@Nonnull MavenDomProjectModel model) {
+        Set<DependencyConflictId> existingDependencies = new HashSet<>();
         for (MavenDomDependency dependency : model.getDependencies().getDependencies()) {
             DependencyConflictId id = DependencyConflictId.create(dependency);
             if (id != null) {
@@ -106,10 +109,11 @@ public class GenerateManagedDependencyAction extends GenerateDomElementAction {
     }
 
     @Nonnull
-    public static Map<DependencyConflictId, MavenDomDependency> collectManagingDependencies(@Nonnull final MavenDomProjectModel model) {
-        final Map<DependencyConflictId, MavenDomDependency> dependencies = new HashMap<>();
+    @RequiredReadAction
+    public static Map<DependencyConflictId, MavenDomDependency> collectManagingDependencies(@Nonnull MavenDomProjectModel model) {
+        Map<DependencyConflictId, MavenDomDependency> dependencies = new HashMap<>();
 
-        Processor<MavenDomDependency> collectProcessor = dependency -> {
+        Predicate<MavenDomDependency> collectProcessor = dependency -> {
             DependencyConflictId id = DependencyConflictId.create(dependency);
             if (id != null && !dependencies.containsKey(id)) {
                 dependencies.put(id, dependency);
