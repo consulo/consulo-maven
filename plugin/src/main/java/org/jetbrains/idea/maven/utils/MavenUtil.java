@@ -15,6 +15,7 @@
  */
 package org.jetbrains.idea.maven.utils;
 
+import consulo.undoRedo.CommandProcessor;
 import consulo.annotation.access.RequiredReadAction;
 import consulo.application.Application;
 import consulo.application.platform.PlatformTarget;
@@ -427,9 +428,16 @@ public class MavenUtil {
 
         if (interactive) {
             OpenFileDescriptor descriptor = OpenFileDescriptorFactory.getInstance(project).builder(file).build();
-            Editor editor = FileEditorManager.getInstance(project).openTextEditor(descriptor, true);
-            editor.getDocument().setText("");
-            TemplateManager.getInstance(project).startTemplate(editor, template);
+            FileEditorManager.getInstance(project).openTextEditorAsync(descriptor, true).whenCompleteAsync((editor, error) -> {
+                if (error != null || editor == null || editor.isDisposed() || project.isDisposed()) {
+                    return;
+                }
+                CommandProcessor.getInstance().newCommand()
+                    .project(project)
+                    .inWriteAction()
+                    .run(() -> editor.getDocument().setText(""));
+                TemplateManager.getInstance(project).startTemplate(editor, template);
+            }, project.getUIAccess());
         }
         else {
             VirtualFileUtil.saveText(file, template.getTemplateText());

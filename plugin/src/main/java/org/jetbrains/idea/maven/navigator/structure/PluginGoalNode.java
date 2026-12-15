@@ -1,5 +1,8 @@
 package org.jetbrains.idea.maven.navigator.structure;
 
+import consulo.util.concurrent.coroutine.Coroutine;
+import consulo.navigation.NavigationResult;
+import consulo.navigation.NavigationRequest;
 import consulo.annotation.access.RequiredReadAction;
 import consulo.navigation.Navigatable;
 import consulo.navigation.NavigatableAdapter;
@@ -43,8 +46,8 @@ public class PluginGoalNode extends GoalNode {
             if (xmlElement instanceof Navigatable && Comparing.equal(myUnqualifiedGoal, mojo.getGoal().getStringValue())) {
                 return new NavigatableAdapter() {
                     @Override
-                    public void navigate(boolean requestFocus) {
-                        ((Navigatable) xmlElement).navigate(requestFocus);
+                    public Coroutine<NavigationRequest, NavigationResult> navigateAsync() {
+                        return ((Navigatable) xmlElement).navigateAsync();
                     }
                 };
             }

@@ -15,6 +15,10 @@
  */
 package org.jetbrains.idea.maven.dom.references;
 
+import consulo.util.concurrent.coroutine.Coroutine;
+import consulo.navigation.NavigationResult;
+import consulo.navigation.NavigationRequest;
+import consulo.navigation.Navigatable;
 import consulo.annotation.access.RequiredReadAction;
 import consulo.document.util.TextRange;
 import consulo.language.impl.psi.FakePsiElement;
@@ -42,8 +46,8 @@ public class MavenUrlPsiReference extends MavenPsiReference {
             }
 
             @Override
-            public void navigate(boolean requestFocus) {
-                BrowserUtil.launchBrowser(myText);
+            public Coroutine<NavigationRequest, NavigationResult> navigateAsync() {
+                return Navigatable.uiNavigation(request -> BrowserUtil.launchBrowser(myText));
             }
         };
     }

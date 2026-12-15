@@ -1,5 +1,9 @@
 package org.jetbrains.idea.maven.navigator.structure;
 
+import consulo.navigation.NavigationRunner;
+import consulo.util.concurrent.coroutine.Coroutine;
+import consulo.navigation.NavigationResult;
+import consulo.navigation.NavigationRequest;
 import consulo.annotation.access.RequiredReadAction;
 import consulo.maven.rt.server.common.model.MavenProfileKind;
 import consulo.navigation.Navigatable;
@@ -111,8 +115,11 @@ public class ProfileNode extends MavenSimpleNode {
         if (profiles.size() > 1) {
             return new NavigatableAdapter() {
                 @Override
-                @RequiredReadAction
-                public void navigate(boolean requestFocus) {
+                public Coroutine<NavigationRequest, NavigationResult> navigateAsync() {
+                    return Navigatable.uiNavigation(this::chooseAndNavigate);
+                }
+
+                private void chooseAndNavigate(NavigationRequest request) {
                     IPopupChooserBuilder<MavenDomProfile> builder = JBPopupFactory.getInstance().createPopupChooserBuilder(profiles);
                     builder.setRenderer(new DefaultListCellRenderer() {
                         @Override
@@ -137,7 +144,7 @@ public class ProfileNode extends MavenSimpleNode {
                         if (value instanceof MavenDomProfile) {
                             Navigatable navigatable = getNavigatable(value);
                             if (navigatable != null) {
-                                navigatable.navigate(requestFocus);
+                                NavigationRunner.navigate(navigatable, request);
                             }
                         }
                     });

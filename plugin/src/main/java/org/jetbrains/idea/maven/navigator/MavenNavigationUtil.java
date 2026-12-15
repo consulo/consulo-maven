@@ -15,6 +15,10 @@
  */
 package org.jetbrains.idea.maven.navigator;
 
+import consulo.navigation.OpenFileDescriptorFactory;
+import consulo.util.concurrent.coroutine.Coroutine;
+import consulo.navigation.NavigationResult;
+import consulo.navigation.NavigationRequest;
 import consulo.annotation.access.RequiredReadAction;
 import consulo.language.psi.PsiFile;
 import consulo.language.psi.PsiManager;
@@ -60,7 +64,12 @@ public class MavenNavigationUtil {
         final PsiFile result = PsiManager.getInstance(project).findFile(file);
         return result == null ? null : new NavigatableAdapter() {
             @Override
-            public void navigate(boolean requestFocus) {
+            public Coroutine<NavigationRequest, NavigationResult> navigateAsync() {
+                return Navigatable.navigationTo(request -> pomTarget());
+            }
+
+            @RequiredReadAction
+            private Navigatable pomTarget() {
                 int offset = 0;
                 if (result instanceof XmlFile xmlFile) {
                     final XmlDocument xml = xmlFile.getDocument();
@@ -74,7 +83,7 @@ public class MavenNavigationUtil {
                         }
                     }
                 }
-                navigate(project, file, offset, requestFocus);
+                return OpenFileDescriptorFactory.getInstance(project).builder(file).offset(offset).build();
             }
         };
     }
@@ -83,32 +92,36 @@ public class MavenNavigationUtil {
     public static Navigatable createNavigatableForDependency(final Project project, final VirtualFile file, final MavenArtifact artifact) {
         return new NavigatableAdapter() {
             @Override
-            public void navigate(boolean requestFocus) {
+            public Coroutine<NavigationRequest, NavigationResult> navigateAsync() {
+                return Navigatable.navigationTo(request -> dependencyTarget());
+            }
+
+            @Nullable
+            @RequiredReadAction
+            private Navigatable dependencyTarget() {
                 if (!file.isValid()) {
-                    return;
+                    return null;
                 }
 
                 MavenDomProjectModel projectModel = MavenDomUtil.getMavenDomProjectModel(project, file);
                 if (projectModel == null) {
-                    return;
+                    return null;
                 }
 
                 MavenDomDependency dependency = findDependency(projectModel, artifact);
                 if (dependency == null) {
-                    return;
+                    return null;
                 }
 
                 XmlTag artifactId = dependency.getArtifactId().getXmlTag();
                 if (artifactId == null) {
-                    return;
+                    return null;
                 }
 
-                navigate(
-                    project,
-                    artifactId.getContainingFile().getVirtualFile(),
-                    artifactId.getTextOffset() + artifactId.getName().length() + 2,
-                    requestFocus
-                );
+                return OpenFileDescriptorFactory.getInstance(project)
+                    .builder(artifactId.getContainingFile().getVirtualFile())
+                    .offset(artifactId.getTextOffset() + artifactId.getName().length() + 2)
+                    .build();
             }
         };
         //final File pom = MavenArtifactUtil.getArtifactFile(myProjectsManager.getLocalRepository(), artifact.getMavenId());

@@ -15,6 +15,7 @@
  */
 package org.jetbrains.idea.maven.dom.annotator;
 
+import consulo.navigation.NavigationRunner;
 import consulo.language.editor.annotation.HighlightSeverity;
 import consulo.language.editor.inspection.LocalQuickFix;
 import consulo.language.editor.inspection.ProblemDescriptor;
@@ -99,7 +100,7 @@ public class MavenDomAnnotator implements DomElementsAnnotator {
 
         @Override
         public void applyFix(@Nonnull Project project, @Nonnull ProblemDescriptor descriptor) {
-            OpenFileDescriptorFactory.getInstance(project).newBuilder(myFile).build().navigate(true);
+            NavigationRunner.navigate(project, OpenFileDescriptorFactory.getInstance(project).newBuilder(myFile).build(), true);
         }
     }
 }

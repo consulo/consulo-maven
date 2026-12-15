@@ -15,6 +15,7 @@
  */
 package org.jetbrains.idea.maven.project.actions;
 
+import consulo.navigation.NavigationRunner;
 import consulo.annotation.access.RequiredWriteAction;
 import consulo.application.Result;
 import consulo.language.editor.WriteCommandAction;
@@ -95,7 +96,7 @@ public abstract class MavenOpenOrCreateFilesAction extends MavenAction {
         }
 
         for (VirtualFile each : virtualFiles) {
-            OpenFileDescriptorFactory.getInstance(project).builder(each).build().navigate(true);
+            NavigationRunner.navigate(project, OpenFileDescriptorFactory.getInstance(project).builder(each).build(), true);
         }
     }
 

@@ -154,7 +154,7 @@ public class MavenModuleBuilderHelper {
                     return;
                 }
 
-                EditorHelper.openInEditor(getPsiFile(project, pom));
+                EditorHelper.openInEditorAsync(getPsiFile(project, pom));
                 if (myArchetype != null) {
                     generateFromArchetype(project, pom);
                 }
