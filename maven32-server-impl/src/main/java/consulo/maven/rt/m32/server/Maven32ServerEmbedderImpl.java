@@ -72,6 +72,14 @@ import org.codehaus.plexus.logging.Logger;
 import org.codehaus.plexus.personality.plexus.lifecycle.phase.InitializationException;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.util.artifact.JavaScopes;
+import org.eclipse.aether.resolution.DependencyResult;
+import org.eclipse.aether.resolution.DependencyRequest;
+import org.eclipse.aether.graph.Exclusion;
+import org.eclipse.aether.collection.CollectRequest;
+import org.apache.maven.artifact.handler.manager.ArtifactHandlerManager;
+import org.apache.maven.artifact.handler.ArtifactHandler;
+import org.apache.maven.RepositoryUtils;
 import org.eclipse.aether.graph.Dependency;
 import org.eclipse.aether.internal.impl.DefaultArtifactResolver;
 import org.eclipse.aether.internal.impl.DefaultRepositorySystem;
@@ -1013,31 +1021,83 @@ public class Maven32ServerEmbedderImpl extends Maven3ServerEmbedder {
     @Override
     public List<MavenArtifact> resolveTransitively(@Nonnull List<MavenArtifactInfo> artifacts,
                                                    @Nonnull List<MavenRemoteRepository> remoteRepositories) throws RemoteException, MavenServerProcessCanceledException {
-
         try {
-            Set<Artifact> toResolve = new LinkedHashSet<Artifact>();
-            for (MavenArtifactInfo each : artifacts) {
-                toResolve.add(createArtifact(each));
+            final List<RemoteRepository> repositories = RepositoryUtils.toRepos(convertRepositories(remoteRepositories));
+            final List<Dependency> dependencies = convertToDependencies(artifacts);
+
+            // resolved with the repository system inside a Maven session, like IntelliJ's resolveProcessorPathEntries:
+            // the legacy ArtifactResolver needs the repository session of the current Maven session in Maven 3.9+
+            MavenExecutionRequest request = createRequest(null, Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList());
+            final AtomicReference<DependencyResult> result = new AtomicReference<DependencyResult>();
+            final AtomicReference<Exception> failure = new AtomicReference<Exception>();
+            executeWithMavenSession(request, new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        DependencyRequest dependencyRequest = new DependencyRequest();
+                        dependencyRequest.setCollectRequest(new CollectRequest(dependencies, Collections.<Dependency>emptyList(), repositories));
+                        RepositorySystemSession repositorySession = getComponent(LegacySupport.class).getSession().getRepositorySession();
+                        result.set(getComponent(org.eclipse.aether.RepositorySystem.class).resolveDependencies(repositorySession, dependencyRequest));
+                    }
+                    catch (Exception e) {
+                        failure.set(e);
+                    }
+                }
+            });
+            if (failure.get() instanceof org.eclipse.aether.resolution.DependencyResolutionException) {
+                Maven3ServerGlobals.getLogger().info(failure.get());
+                return Collections.emptyList();
+            }
+            if (failure.get() != null) {
+                throw failure.get();
             }
 
-            Artifact project = getComponent(ArtifactFactory.class).createBuildArtifact("temp", "temp", "666", "pom");
-
-            Set<Artifact> res = getComponent(ArtifactResolver.class).resolveTransitively(toResolve, project, Collections.EMPTY_MAP, myLocalRepository, convertRepositories(remoteRepositories),
-                getComponent(ArtifactMetadataSource.class)).getArtifacts();
-
-            return MavenModelConverter.convertArtifacts(res, new HashMap<Artifact, MavenArtifact>(), getLocalRepositoryFile());
-        }
-        catch (ArtifactResolutionException e) {
-            Maven3ServerGlobals.getLogger().info(e);
-        }
-        catch (ArtifactNotFoundException e) {
-            Maven3ServerGlobals.getLogger().info(e);
+            List<MavenArtifact> resolved = new ArrayList<MavenArtifact>();
+            for (ArtifactResult artifactResult : result.get().getArtifactResults()) {
+                org.eclipse.aether.artifact.Artifact artifact = artifactResult.getArtifact();
+                if (artifact == null) {
+                    for (Exception e : artifactResult.getExceptions()) {
+                        Maven3ServerGlobals.getLogger().info(e);
+                    }
+                    continue;
+                }
+                resolved.add(new MavenArtifact(
+                    artifact.getGroupId(),
+                    artifact.getArtifactId(),
+                    artifact.getVersion(),
+                    artifact.getBaseVersion(),
+                    artifact.getExtension(),
+                    artifact.getClassifier(),
+                    artifactResult.getRequest().getDependencyNode().getDependency().getScope(),
+                    false,
+                    artifact.getExtension(),
+                    artifact.getFile(),
+                    getLocalRepositoryFile(),
+                    artifactResult.isResolved(),
+                    false
+                ));
+            }
+            return resolved;
         }
         catch (Exception e) {
             throw rethrowException(e);
         }
+    }
 
-        return Collections.emptyList();
+    private List<Dependency> convertToDependencies(Collection<MavenArtifactInfo> artifacts) {
+        ArtifactHandlerManager artifactHandlerManager = getComponent(ArtifactHandlerManager.class);
+        List<Dependency> dependencies = new ArrayList<Dependency>();
+        for (MavenArtifactInfo each : artifacts) {
+            ArtifactHandler handler = artifactHandlerManager.getArtifactHandler(each.getPackaging());
+            org.eclipse.aether.artifact.Artifact artifact = new org.eclipse.aether.artifact.DefaultArtifact(
+                each.getGroupId(),
+                each.getArtifactId(),
+                each.getClassifier(),
+                handler.getExtension(),
+                each.getVersion());
+            dependencies.add(new Dependency(artifact, JavaScopes.RUNTIME, false, new HashSet<Exclusion>()));
+        }
+        return dependencies;
     }
 
     @Override
