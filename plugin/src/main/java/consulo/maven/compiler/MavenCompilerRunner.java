@@ -1,12 +1,26 @@
 package consulo.maven.compiler;
 
 import consulo.annotation.component.ExtensionImpl;
+import consulo.application.ReadAction;
+import consulo.build.ui.BuildViewManager;
+import consulo.build.ui.DefaultBuildDescriptor;
+import consulo.build.ui.event.BuildEvent;
+import consulo.build.ui.event.BuildEventFactory;
+import consulo.build.ui.event.FinishBuildEvent;
+import consulo.build.ui.event.StartBuildEvent;
 import consulo.build.ui.progress.BuildProgress;
 import consulo.build.ui.progress.BuildProgressDescriptor;
+import consulo.build.ui.progress.BuildProgressListener;
 import consulo.compiler.*;
 import consulo.compiler.scope.CompileScope;
 import consulo.compiler.util.ModuleCompilerUtil;
 import consulo.dataContext.DataContext;
+import consulo.execution.RunnerAndConfigurationSettings;
+import consulo.execution.executor.DefaultRunExecutor;
+import consulo.execution.executor.Executor;
+import consulo.execution.runner.ExecutionEnvironment;
+import consulo.externalSystem.model.task.ExternalSystemTaskId;
+import consulo.externalSystem.model.task.ExternalSystemTaskType;
 import consulo.localize.LocalizeValue;
 import consulo.maven.icon.MavenIconGroup;
 import consulo.maven.module.extension.MavenModuleExtension;
@@ -14,27 +28,39 @@ import consulo.maven.rt.server.common.model.MavenExplicitProfiles;
 import consulo.maven.rt.server.common.model.MavenId;
 import consulo.module.Module;
 import consulo.module.extension.ModuleExtensionHelper;
+import consulo.platform.Platform;
+import consulo.process.ExecutionException;
 import consulo.process.ProcessHandler;
+import consulo.process.ProcessOutputType;
 import consulo.process.event.ProcessAdapter;
 import consulo.process.event.ProcessEvent;
 import consulo.project.Project;
 import consulo.util.dataholder.Key;
 import jakarta.annotation.Nonnull;
 import jakarta.inject.Inject;
+import org.jetbrains.idea.maven.buildtool.BuildToolConsoleProcessAdapter;
+import org.jetbrains.idea.maven.buildtool.MavenBuildEventProcessor;
+import org.jetbrains.idea.maven.execution.MavenCommandLineState;
+import org.jetbrains.idea.maven.execution.MavenRunConfiguration;
 import org.jetbrains.idea.maven.execution.MavenRunConfigurationType;
 import org.jetbrains.idea.maven.execution.MavenRunner;
 import org.jetbrains.idea.maven.execution.MavenRunnerParameters;
 import org.jetbrains.idea.maven.execution.MavenRunnerSettings;
+import org.jetbrains.idea.maven.execution.build.DelegateBuildRunner;
+import org.jetbrains.idea.maven.execution.run.MavenBuildHandlerFilterSpyWrapper;
 import org.jetbrains.idea.maven.localize.MavenLocalize;
+import org.jetbrains.idea.maven.localize.MavenRunnerLocalize;
 import org.jetbrains.idea.maven.project.MaveOverrideCompilerPolicy;
 import org.jetbrains.idea.maven.project.MavenGeneralSettings;
 import org.jetbrains.idea.maven.project.MavenProject;
 import org.jetbrains.idea.maven.project.MavenProjectsManager;
+import org.jetbrains.idea.maven.utils.MavenUtil;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 /**
  * @author VISTALL
@@ -46,11 +72,18 @@ public class MavenCompilerRunner implements CompilerRunner {
 
     private final Project myProject;
     private final ModuleExtensionHelper myModuleExtensionHelper;
+    private final BuildViewManager myBuildViewManager;
+    private final BuildEventFactory myBuildEventFactory;
 
     @Inject
-    public MavenCompilerRunner(Project project, ModuleExtensionHelper moduleExtensionHelper) {
+    public MavenCompilerRunner(Project project,
+                               ModuleExtensionHelper moduleExtensionHelper,
+                               BuildViewManager buildViewManager,
+                               BuildEventFactory buildEventFactory) {
         myProject = project;
         myModuleExtensionHelper = moduleExtensionHelper;
+        myBuildViewManager = buildViewManager;
+        myBuildEventFactory = buildEventFactory;
     }
 
     @Nonnull
@@ -142,45 +175,75 @@ public class MavenCompilerRunner implements CompilerRunner {
         // do not allow run tests while compilation
         settings.setSkipTests(true);
 
+        RunnerAndConfigurationSettings configurationSettings = MavenRunConfigurationType.createRunnerAndConfigurationSettings(
+            null,
+            settings,
+            params,
+            myProject,
+            MavenRunConfigurationType.generateName(myProject, params),
+            true
+        );
+        MavenRunConfiguration configuration = (MavenRunConfiguration) configurationSettings.getConfiguration();
+        Executor executor = DefaultRunExecutor.getRunExecutorInstance();
+        ExecutionEnvironment environment =
+            new ExecutionEnvironment(executor, DelegateBuildRunner.getDelegateRunner(), configurationSettings, myProject);
+
+        MavenCommandLineState state;
+        ProcessHandler processHandler;
+        try {
+            state = (MavenCommandLineState) configuration.getState(executor, environment);
+            processHandler = ReadAction.compute(state::startMavenProcess);
+        }
+        catch (ExecutionException e) {
+            context.newError(LocalizeValue.join(
+                MavenRunnerLocalize.notificationTitleFailedToExecuteMavenGoal(),
+                LocalizeValue.colon(),
+                LocalizeValue.space(),
+                LocalizeValue.of(e)
+            )).add();
+            return true;
+        }
+
+        ExternalSystemTaskId taskId = ExternalSystemTaskId.create(MavenUtil.SYSTEM_ID, ExternalSystemTaskType.EXECUTE_TASK, myProject);
+        DefaultBuildDescriptor descriptor = new DefaultBuildDescriptor(
+            taskId,
+            LocalizeValue.of(configuration.getName()),
+            myProject.getBasePath(),
+            System.currentTimeMillis()
+        );
+        Function<String, String> targetFileMapper =
+            path -> path != null && Platform.current().os().isWindows() && path.charAt(0) == '/' ? path.substring(1) : path;
+
+        MavenBuildEventProcessor eventProcessor = new MavenBuildEventProcessor(
+            configuration,
+            new ChildBuildListener(myBuildViewManager, myBuildEventFactory, buildProgress.getId()),
+            descriptor,
+            taskId,
+            targetFileMapper,
+            null,
+            state.useMaven4()
+        );
+        processHandler.addProcessListener(new BuildToolConsoleProcessAdapter(eventProcessor));
+
         MavenBuildOutputParser parser = new MavenBuildOutputParser(context);
         CountDownLatch latch = new CountDownLatch(1);
         AtomicBoolean success = new AtomicBoolean(true);
 
-        // Use the delegate-build path: MavenCommandLineState.doDelegateBuildExecute() routes output
-        // through BuildViewManager with full spy-event parsing (structured tree in Build ToolWindow).
-        MavenRunConfigurationType.runConfiguration(
-            myProject, params, null, settings,
-            descriptor -> {
-                if (descriptor == null) {
-                    success.set(false);
-                    latch.countDown();
-                    return;
-                }
-                ProcessHandler handler = descriptor.getProcessHandler();
-                if (handler == null) {
-                    success.set(false);
-                    latch.countDown();
-                    return;
-                }
-                handler.addProcessListener(new ProcessAdapter() {
-                    @Override
-                    public void onTextAvailable(ProcessEvent event, Key outputType) {
-                        parser.accept(event.getText());
-                    }
+        new MavenBuildHandlerFilterSpyWrapper(processHandler, state.useMaven4(), false).addProcessListener(new ProcessAdapter() {
+            @Override
+            public void onTextAvailable(ProcessEvent event, Key outputType) {
+                buildProgress.output(event.getText(), !ProcessOutputType.isStderr(outputType));
+                parser.accept(event.getText());
+            }
 
-                    @Override
-                    public void processTerminated(@Nonnull ProcessEvent event) {
-                        success.set(event.getExitCode() == 0);
-                        latch.countDown();
-                    }
-                });
-                // Safety: process may already be terminated before listener was added
-                if (handler.isProcessTerminated()) {
-                    latch.countDown();
-                }
-            },
-            true  // isDelegateBuild → doDelegateBuildExecute() → BuildViewManager
-        );
+            @Override
+            public void processTerminated(ProcessEvent event) {
+                success.set(event.getExitCode() == 0);
+                latch.countDown();
+            }
+        });
+
+        processHandler.startNotify();
 
         try {
             latch.await();
@@ -197,5 +260,40 @@ public class MavenCompilerRunner implements CompilerRunner {
         }
 
         return true;
+    }
+
+    private static final class ChildBuildListener implements BuildProgressListener {
+        private final BuildProgressListener myDelegate;
+        private final BuildEventFactory myBuildEventFactory;
+        private final Object myParentBuildId;
+        private LocalizeValue myTitle = LocalizeValue.empty();
+
+        private ChildBuildListener(BuildProgressListener delegate, BuildEventFactory buildEventFactory, Object parentBuildId) {
+            myDelegate = delegate;
+            myBuildEventFactory = buildEventFactory;
+            myParentBuildId = parentBuildId;
+        }
+
+        @Override
+        public void onEvent(Object buildId, BuildEvent event) {
+            myDelegate.onEvent(myParentBuildId, asChildEvent(event));
+        }
+
+        private BuildEvent asChildEvent(BuildEvent event) {
+            if (event instanceof StartBuildEvent startBuildEvent) {
+                myTitle = startBuildEvent.getBuildDescriptor().getTitle();
+                return myBuildEventFactory.createStartEvent(event.getId(), myParentBuildId, event.getEventTime(), myTitle);
+            }
+            if (event instanceof FinishBuildEvent finishBuildEvent) {
+                return myBuildEventFactory.createFinishEvent(
+                    event.getId(),
+                    myParentBuildId,
+                    event.getEventTime(),
+                    myTitle,
+                    finishBuildEvent.getResult()
+                );
+            }
+            return event;
+        }
     }
 }
