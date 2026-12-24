@@ -170,6 +170,11 @@ public abstract class MavenArtifactCoordinatesConverter extends ResolvingConvert
         public void applyFix(@Nonnull Project project, @Nonnull ProblemDescriptor descriptor) {
             MavenProjectIndicesManager.getInstance(project).scheduleUpdateAll();
         }
+
+        @Override
+        public boolean startInWriteAction() {
+            return false;
+        }
     }
 
     private class ConverterStrategy {
