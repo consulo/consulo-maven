@@ -27,7 +27,7 @@ import org.jetbrains.idea.maven.utils.MavenDataKeys;
 import org.jetbrains.idea.maven.utils.actions.MavenAction;
 import org.jetbrains.idea.maven.utils.actions.MavenActionUtil;
 import consulo.ui.ex.action.AnActionEvent;
-import consulo.ide.impl.idea.openapi.keymap.impl.ui.EditKeymapsDialog;
+import consulo.ui.ex.keymap.KeymapSettingService;
 
 public class AssignShortcutAction extends MavenAction {
     @Override
@@ -47,7 +47,7 @@ public class AssignShortcutAction extends MavenAction {
         final DataContext context = e.getDataContext();
         String actionId = getGoalActionId(context);
         if (actionId != null) {
-            new EditKeymapsDialog(MavenActionUtil.getProject(context), actionId).show();
+            KeymapSettingService.getInstance().showAndSelect(MavenActionUtil.getProject(context), actionId);
         }
     }
 
