@@ -19,9 +19,11 @@ import consulo.annotation.component.ComponentScope;
 import consulo.annotation.component.ServiceAPI;
 import consulo.annotation.component.ServiceImpl;
 import consulo.application.Application;
+import consulo.application.util.concurrent.AppExecutorUtil;
 import consulo.component.persist.*;
 import consulo.disposer.Disposable;
 import consulo.disposer.Disposer;
+import consulo.execution.RunManager;
 import consulo.execution.event.RunManagerListener;
 import consulo.execution.event.RunManagerListenerEvent;
 import consulo.application.Application;
@@ -58,6 +60,7 @@ import jakarta.annotation.Nonnull;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 @Singleton
 @State(name = "MavenProjectNavigator", storages = {@Storage(StoragePathMacros.WORKSPACE_FILE)})
@@ -72,6 +75,8 @@ public class MavenProjectsNavigator extends MavenSimpleProjectComponent implemen
     private MavenTasksManager myTasksManager;
     private MavenShortcutsManager myShortcutsManager;
 
+    private final Object myRequestLock = new Object();
+    private @Nullable CompletableFuture<?> myLastRequest;
     private Tree<MavenSimpleNode> myTree;
     private MavenProjectsStructure myStructure;
 
@@ -291,13 +296,27 @@ public class MavenProjectsNavigator extends MavenSimpleProjectComponent implemen
             return;
         }
 
-        myProject.getUIAccess().give(() -> {
-            if (!toolWindow.isVisible()) {
-                return;
+        synchronized (myRequestLock) {
+            if (myLastRequest == null) {
+                // the tree shows the run configurations. Whoever creates their manager can wait for the UI thread,
+                // so that one must not be the first to ask for it
+                myLastRequest = CompletableFuture.runAsync(
+                    () -> RunManager.getInstance(myProject),
+                    AppExecutorUtil.getAppExecutorService()
+                );
             }
-
-            r.run();
-        });
+            // one after another, in the order they came
+            myLastRequest = myLastRequest.handle((ignored, error) -> {
+                if (error == null && !myProject.isDisposedOrDisposeInProgress()) {
+                    myProject.getUIAccess().give(() -> {
+                        if (toolWindow.isVisible()) {
+                            r.run();
+                        }
+                    });
+                }
+                return null;
+            });
+        }
     }
 
     @Nullable
