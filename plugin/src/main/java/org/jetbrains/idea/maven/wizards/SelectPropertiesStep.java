@@ -27,6 +27,7 @@ import consulo.ui.ex.wizard.WizardStep;
 import consulo.ui.ex.wizard.WizardStepValidationException;
 import consulo.ui.layout.DockLayout;
 import consulo.ui.layout.LabeledLayout;
+import consulo.ui.layout.LabeledLayoutStyle;
 import consulo.ui.layout.VerticalLayout;
 import consulo.util.lang.StringUtil;
 import jakarta.annotation.Nonnull;
@@ -77,7 +78,8 @@ public class SelectPropertiesStep implements WizardStep<MavenNewModuleContext> {
         root.add(environmentForm.createComponent(uiDisposable));
         root.add(LabeledLayout.create(
             MavenProjectLocalize.mavenWizardProperties(),
-            DockLayout.create().center(propertiesTable.getComponent())
+            DockLayout.create().center(propertiesTable.getComponent()),
+            LabeledLayoutStyle.NO_INDENT
         ));
         return root;
     }

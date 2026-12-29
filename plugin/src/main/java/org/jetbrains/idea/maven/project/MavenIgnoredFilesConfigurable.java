@@ -31,6 +31,7 @@ import consulo.ui.ValueComponent;
 import consulo.ui.annotation.RequiredUIAccess;
 import consulo.ui.layout.DockLayout;
 import consulo.ui.layout.LabeledLayout;
+import consulo.ui.layout.LabeledLayoutStyle;
 import consulo.ui.layout.ScrollableLayout;
 import consulo.ui.model.FlatDataModel;
 import consulo.ui.model.MutableFlatDataModel;
@@ -100,10 +101,15 @@ public class MavenIgnoredFilesConfigurable implements SearchableConfigurable, Co
         filesTable.addColumn(LocalizeValue.empty(), path -> path);
 
         return DockLayout.create()
-            .top(LabeledLayout.create(MavenProjectLocalize.mavenIgnoredFilesPatterns(), DockLayout.create().center(patternsEditor)))
+            .top(LabeledLayout.create(
+                MavenProjectLocalize.mavenIgnoredFilesPatterns(),
+                DockLayout.create().center(patternsEditor),
+                LabeledLayoutStyle.NO_INDENT
+            ))
             .center(LabeledLayout.create(
                 MavenProjectLocalize.mavenIgnoredFilesList(),
-                DockLayout.create().center(ScrollableLayout.create(filesTable))
+                DockLayout.create().center(ScrollableLayout.create(filesTable)),
+                LabeledLayoutStyle.NO_INDENT
             ));
     }
 

@@ -46,6 +46,7 @@ import consulo.ui.ex.toolbar.UpMoveAction;
 import consulo.ui.image.Image;
 import consulo.ui.layout.DockLayout;
 import consulo.ui.layout.LabeledLayout;
+import consulo.ui.layout.LabeledLayoutStyle;
 import consulo.ui.layout.ScrollableLayout;
 import consulo.ui.layout.SplitLayoutPosition;
 import consulo.ui.layout.TwoComponentSplitLayout;
@@ -144,8 +145,16 @@ public class MavenRepositoriesConfigurable implements SearchableConfigurable, Co
             .right(VerticalLayout.create().add(updateButton));
 
         return TwoComponentSplitLayout.create(SplitLayoutPosition.VERTICAL)
-            .withFirstComponent(LabeledLayout.create(MavenIndicesLocalize.mavenRepositoriesIndexed(), DockLayout.create().center(indicesPanel)))
-            .withSecondComponent(LabeledLayout.create(MavenIndicesLocalize.mavenRepositoriesServices(), DockLayout.create().center(servicesPanel)))
+            .withFirstComponent(LabeledLayout.create(
+                MavenIndicesLocalize.mavenRepositoriesIndexed(),
+                DockLayout.create().center(indicesPanel),
+                LabeledLayoutStyle.NO_INDENT
+            ))
+            .withSecondComponent(LabeledLayout.create(
+                MavenIndicesLocalize.mavenRepositoriesServices(),
+                DockLayout.create().center(servicesPanel),
+                LabeledLayoutStyle.NO_INDENT
+            ))
             .withProportion(60);
     }
 
