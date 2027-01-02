@@ -2,6 +2,8 @@ filetype.maven.config.description:
     text: Maven project configuration
 group.Maven.DownloadAllGroupPopup.text:
     text: Download Sources and/or Documentation
+intention.group.maven:
+    text: Maven
 maven.name:
     text: Maven
 maven.settings.general.update.snapshots.tooltip:

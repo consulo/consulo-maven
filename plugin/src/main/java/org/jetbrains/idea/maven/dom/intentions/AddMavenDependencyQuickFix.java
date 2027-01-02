@@ -17,28 +17,26 @@ package org.jetbrains.idea.maven.dom.intentions;
 
 import com.intellij.java.language.psi.PsiJavaCodeReferenceElement;
 import consulo.application.Result;
-import consulo.codeEditor.Editor;
 import consulo.language.editor.WriteCommandAction;
+import consulo.language.editor.inspection.LocalQuickFix;
+import consulo.language.editor.inspection.ProblemDescriptor;
 import consulo.language.editor.intention.LowPriorityAction;
-import consulo.language.editor.intention.SyntheticIntentionAction;
 import consulo.language.psi.PsiFile;
-import consulo.language.util.IncorrectOperationException;
 import consulo.localize.LocalizeValue;
 import consulo.maven.rt.server.common.model.MavenId;
 import consulo.project.Project;
 import consulo.xml.dom.DomUtil;
+import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import org.jetbrains.idea.maven.dom.MavenDomUtil;
 import org.jetbrains.idea.maven.dom.model.MavenDomProjectModel;
 import org.jetbrains.idea.maven.indices.MavenArtifactSearchDialog;
 import org.jetbrains.idea.maven.project.MavenProject;
 
-import jakarta.annotation.Nonnull;
-
 import java.util.List;
 import java.util.regex.Pattern;
 
-public class AddMavenDependencyQuickFix implements SyntheticIntentionAction, LowPriorityAction {
+public class AddMavenDependencyQuickFix implements LocalQuickFix, LowPriorityAction {
     private static final Pattern CLASSNAME_PATTERN =
         Pattern.compile("(\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*\\.)*\\p{Lu}\\p{javaJavaIdentifierPart}+");
 
@@ -50,12 +48,13 @@ public class AddMavenDependencyQuickFix implements SyntheticIntentionAction, Low
 
     @Nonnull
     @Override
-    public LocalizeValue getText() {
+    public LocalizeValue getName() {
         return LocalizeValue.localizeTODO("Add Maven Dependency...");
     }
 
     @Override
-    public boolean isAvailable(@Nonnull Project project, Editor editor, PsiFile file) {
+    public boolean isAvailable(ProblemDescriptor descriptor) {
+        PsiFile file = descriptor.getFile();
         return myRef.isValid() && MavenDomUtil.findContainingProject(file) != null && looksLikeClassName(getReferenceText());
     }
 
@@ -68,7 +67,8 @@ public class AddMavenDependencyQuickFix implements SyntheticIntentionAction, Low
     }
 
     @Override
-    public void invoke(@Nonnull final Project project, Editor editor, final PsiFile file) throws IncorrectOperationException {
+    public void applyFix(Project project, ProblemDescriptor descriptor) {
+        PsiFile file = descriptor.getFile();
         if (!myRef.isValid()) {
             return;
         }

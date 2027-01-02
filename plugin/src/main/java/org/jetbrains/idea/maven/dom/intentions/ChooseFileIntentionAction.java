@@ -15,45 +15,66 @@
  */
 package org.jetbrains.idea.maven.dom.intentions;
 
+import consulo.annotation.access.RequiredReadAction;
 import consulo.annotation.component.ExtensionImpl;
 import consulo.application.Result;
 import consulo.codeEditor.Editor;
 import consulo.fileChooser.FileChooserDescriptor;
 import consulo.fileChooser.FileChooserFactory;
+import consulo.language.Language;
 import consulo.language.editor.WriteCommandAction;
-import consulo.language.editor.intention.IntentionAction;
-import consulo.language.editor.intention.IntentionMetaData;
+import consulo.language.editor.intention.IntentionContext;
+import consulo.language.editor.intention.SingleFixIntentionTool;
 import consulo.language.psi.PsiElement;
 import consulo.language.psi.PsiFile;
 import consulo.language.psi.PsiManager;
 import consulo.language.psi.PsiUtilCore;
 import consulo.language.psi.util.PsiTreeUtil;
-import consulo.language.util.IncorrectOperationException;
 import consulo.localize.LocalizeValue;
 import consulo.project.Project;
 import consulo.ui.annotation.RequiredUIAccess;
 import consulo.virtualFileSystem.VirtualFile;
-import consulo.xml.language.psi.XmlTag;
 import consulo.xml.dom.DomElement;
 import consulo.xml.dom.DomManager;
+import consulo.xml.language.XMLLanguage;
+import consulo.xml.language.psi.XmlTag;
+import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import org.jetbrains.annotations.TestOnly;
 import org.jetbrains.idea.maven.dom.MavenDomUtil;
 import org.jetbrains.idea.maven.dom.model.MavenDomDependency;
 import org.jetbrains.idea.maven.localize.MavenDomLocalize;
-
-import jakarta.annotation.Nonnull;
+import org.jetbrains.idea.maven.localize.MavenLocalize;
 
 import java.util.function.Supplier;
 
 @ExtensionImpl
-@IntentionMetaData(ignoreId = "maven.choose.file.intention", categories = {"Java", "Maven"}, fileExtensions = "xml")
-public class ChooseFileIntentionAction implements IntentionAction {
+public class ChooseFileIntentionAction extends SingleFixIntentionTool {
     private Supplier<VirtualFile[]> myFileChooser = null;
+
+    @Override
+    public String getId() {
+        return "maven.choose.file.intention";
+    }
+
+    @Override
+    public Language getLanguage() {
+        return XMLLanguage.INSTANCE;
+    }
+
+    @Override
+    public LocalizeValue[] getGroupPath() {
+        return new LocalizeValue[]{MavenLocalize.intentionGroupMaven()};
+    }
+
+    @Override
+    public LocalizeValue getDescription() {
+        return MavenLocalize.intentionChooseFileDescription();
+    }
 
     @Nonnull
     @Override
-    public LocalizeValue getText() {
+    public LocalizeValue getName() {
         return MavenDomLocalize.intentionChooseFile();
     }
 
@@ -63,17 +84,23 @@ public class ChooseFileIntentionAction implements IntentionAction {
     }
 
     @Override
-    public boolean isAvailable(@Nonnull Project project, Editor editor, PsiFile file) {
+    @RequiredReadAction
+    protected @Nullable LocalizeValue getFixName(IntentionContext context) {
+        Editor editor = context.editor();
+        PsiFile file = context.file();
         if (!MavenDomUtil.isMavenFile(file)) {
-            return false;
+            return null;
         }
         MavenDomDependency dep = getDependency(file, editor);
-        return dep != null && "system".equals(dep.getScope().getStringValue());
+        return dep != null && "system".equals(dep.getScope().getStringValue()) ? getName() : null;
     }
 
     @Override
     @RequiredUIAccess
-    public void invoke(@Nonnull Project project, Editor editor, PsiFile file) throws IncorrectOperationException {
+    protected void applyFix(IntentionContext context) {
+        Project project = context.project();
+        Editor editor = context.editor();
+        PsiFile file = context.file();
         final MavenDomDependency dep = getDependency(file, editor);
 
         if (myFileChooser != null) {
